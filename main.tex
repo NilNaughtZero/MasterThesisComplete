@@ -1,0 +1,60 @@
+\documentclass[12pt,a4j]{jreport}
+\usepackage[dvipdfmx]{graphicx}
+\usepackage{float}
+% xcolor を dvipdfmx ドライバ指定で読み込み（color と競合するため置き換え）
+\usepackage[dvipdfmx]{xcolor}
+% Todo ノート（TikZ依存）。xcolor の後に読み込む
+\usepackage[colorinlistoftodos, textwidth=3cm, shadow, loadshadowlibrary]{todonotes}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsfonts}
+\usepackage{bm}
+\usepackage{fancybox}
+\usepackage{thesis3}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{subcaption}
+\usepackage{changepage}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{comment}
+% \usepackage[dvipdfmx]{color} % xcolor に置き換え済み
+\usepackage{here}
+% 余白ノート領域（todonotes用）
+\setlength{\marginparwidth}{3cm}
+\newcommand{\argmin}{\mathop{\rm arg~min}\limits}
+\newcommand{\argmax}{\mathop{\rm arg~max}\limits}
+\renewcommand{\baselinestretch}{0.9}
+
+\begin{document}
+
+\pagestyle{empty} % ヘッダ，フッタともに何も出力しない
+\include{cover}
+
+\pagestyle{plain} % フッタのみに，中央にページ番号を出力
+\pagenumbering{roman}
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+
+\pagestyle{headings} % ヘッダに section の見出しとページ番号を出力
+\pagenumbering{arabic}
+\include{chapter1}
+\include{chapter2}
+\include{chapter3}
+\include{chapter4}
+\include{chapter5}
+
+%\appendix
+%\include{appendix1}
+
+\addcontentsline{toc}{chapter}{参考文献}
+\markright{参考文献}
+\bibliographystyle{ieicetr}
+\bibliography{mybib}
+
+\include{achievements}
+\include{acknowledgment}
+
+\end{document}

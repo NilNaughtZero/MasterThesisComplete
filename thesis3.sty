@@ -1,0 +1,93 @@
+\hoffset-.4mm
+\voffset-.4mm
+\textwidth139mm
+\textheight216mm
+\oddsidemargin10mm
+\evensidemargin10mm
+\topmargin10mm
+\headsep10mm
+\headheight12pt
+\makeatletter
+\def\rc{\\}
+\newenvironment{item1}{\begin{list}{$\bullet$}{\topsep0pt\parskip0pt%
+\itemsep0pt\parsep0pt}}{\end{list}}
+\newenvironment{enum1}{\ifnum \@enumdepth >\thr@@\@toodeep\else
+\advance\@enumdepth\@ne
+\edef\@enumctr{enum\romannumeral\the\@enumdepth}%
+\expandafter\list\csname label\@enumctr\endcsname
+{\usecounter\@enumctr\def\makelabel##1{\hss\llap{##1}}\topsep0pt\parskip0pt%
+\itemsep0pt\parsep0pt}\fi}{\endlist}
+\newbox\centerdot\setbox\centerdot=\hbox{\tiny .\hskip.2em}
+\newcommand{\HR}{\vspace{1\baselineskip}\hspace*{.05\linewidth}\leaders\copy\cen
+terdot\hfil\hspace{.05\linewidth}\break\vspace{.5\baselineskip}}
+
+%%
+%%  Chapterのスタイル変更
+%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%
+%%  二重線の枠を作る
+%%         Usage:\fancyframe{Newname}{boxtype}
+%%                 boxtype comes from fancybox ,
+%%                        o  \shadowbox
+%%                        o  \doublebox
+%%                        o  \ovalbox   , \doubleoval
+%%                        o  \Ovalbox   , \doubleOval
+%%
+\newsavebox{\mybox}%
+\newlength{\mylength}%
+
+
+\newcommand{\fancyframe}[2]{%
+\newenvironment{#1}%
+  {\setlength{\fboxsep}{15pt}%
+   \setlength{\mylength}{\linewidth}%
+   \addtolength{\mylength}{-2\fboxsep}%
+   \addtolength{\mylength}{-2\fboxrule}%
+   \addtolength{\mylength}{-18pt}%	
+   \beginsbox{\mybox}%
+   \minipage{\mylength}%
+     \setlength{\abovedisplayskip}{0pt}%
+     \setlength{\belowdisplayskip}{0pt}%
+     }%
+   {\endminipage\endsbox
+      #2{\usebox{\mybox}}}}
+
+\fancyframe{Frametext}{\shadowbox}
+\fancyframe{FrameOval}{\doubleOval}
+\fancyframe{FramesOval}{\Ovalbox}
+
+\def\@makechapterhead#1{\noindent
+\vspace{1cm}
+\begin{Frametext}
+\vspace*{40pt}
+{ \parindent 0pt\raggedright
+\ifnum \c@secnumdepth >\m@ne \Huge\bf
+\begin{center} \@chapapp{\thechapter} \end{center}\par
+\vskip 20pt \fi
+\Huge \bf
+\begin{center} #1 \end{center}\par
+\nobreak \vskip 50pt }
+\end{Frametext}
+\vspace{30pt} }
+
+
+\renewcommand{\postchaptername}{}
+\def\@chapapp#1{第#1章}
+\def\ps@headings{\let\ps@jpl@in\ps@headnombre
+\let\@oddfoot\@empty
+\def\@oddhead{\vbox{\hbox to\textwidth{%
+{\let\rc=\relax\rightmark}\hfill\thepage}\hrule height.5pt}}
+\let\@mkboth\markboth
+\def\chaptermark##1{\markright{%
+\ifnum \c@secnumdepth >\m@ne
+\@chapapp\thechapter\@chappos\hskip1zw
+\fi
+##1}}%
+}  
+
+\renewcommand{\bibname}{参考文献}
+
+
+\makeatother
+

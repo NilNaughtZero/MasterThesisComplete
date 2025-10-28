@@ -1,0 +1,305 @@
+% !TEX root = main.tex
+\chapter{視覚的特徴抽出に向けた検討}\label{chap:chapter2_2}
+
+\section{はじめに}
+
+本章では，漫画原稿画像から直接視覚的特徴を抽出し，どのような情報が捉えられるかを検討する．具体的には，原稿をコマ単位で分割せずページ全体を一枚の画像として入力することで，画風や構成，線の密度といったマクロ的な特徴を把握できるかを明らかにすることを目的とする．これは，後続の条件付き類似度学習（Chapter 3）において，作品固有の“見た目の一貫性”を特徴空間上で扱うための基礎的な検討である．
+
+漫画原稿は，コマや吹き出しなど複雑なレイアウトを持ち，ページ全体の構図やトーン処理，コマ密度など多様な視覚要素が作品の印象形成に寄与している．そのため，コマ単位での解析では捉えきれない，作品固有のマクロ構造やスタイルを把握するために，ページ全体を入力とするアプローチを採用する．この方法により，ページ全体の線の密度やトーン分布，構図の特徴といった，作品の視覚的特徴を包括的に捉えることが期待される．
+
+本研究では，画像認識分野で高い性能を示す既存の学習済みモデル（VGG-16，ResNet，Vision Transformer (ViT)）を用い，それぞれのモデルが漫画原稿ページからどのような特徴を抽出できるかを検証する．具体的には，各モデルの中間層や特徴ベクトルを抽出し，得られた埋め込み表現の可視化やクラスタリングを通じて，作品間の類似性や特徴の傾向を分析する．
+
+本章の検討は，得られた視覚特徴を基に多面的な推薦モデルを構築するための基盤研究として位置づけられる．これにより，漫画推薦における画像特徴の有効性を評価し，後続の類似度学習や推薦手法の設計に資する知見を提供する．
+
+\section{既存学習済みモデルによる原稿画像の特徴抽出}
+
+本節では，漫画原稿ページ画像から特徴ベクトルを抽出するために用いる既存の学習済みモデルと，実験に用いるデータセットについて述べる．
+
+\subsection{データセット}
+
+本研究では，東京大学大学院情報理工学系研究科電子情報学専攻 相澤・山崎・松井研究室により作成された学術研究向け漫画画像データセット Manga109 \cite{fujimoto2016manga109} を用いる．本データセットは，日本のプロ漫画家による109作品の原稿画像を収録しており，すべての作品の全ページ画像を対象に特徴量を抽出する．
+
+\subsection{特徴量抽出に用いる既存モデル}
+
+\paragraph{VGG-16}
+
+VGG-16は，ILSVRC 2014において高い性能を示した畳み込みニューラルネットワーク（CNN）である \cite{simonyan2014very}．ImageNetデータセットで事前学習されており，自然画像の汎用的特徴抽出器として広く利用されている．本研究では，先行研究\cite{白石誠2022セレンディピティ誘発のための表紙を活用したコミック推薦システムの提案}に準じて最終層を削除し，FC2層の出力（4096次元）を特徴ベクトルとして用いる．これにより，特定の分類タスクに依存しない一般的な画像特徴を取得可能である．
+
+\paragraph{CLIP}
+
+CLIP (Contrastive Language-Image Pretraining) はOpenAIにより提案された画像と言語のマルチモーダル事前学習モデルであり，大規模なインターネット画像データを用いて学習されている \cite{radford2021learning}．CLIPはドメインに依存しない汎用的な画像特徴抽出が可能である．本研究では，CLIPのViT-B/32およびResNet50（RN50）モデルを用い，ViT-B/32は512次元，RN50は1024次元の特徴ベクトルを抽出する．
+
+\section{漫画原稿画像に基づく特徴量の分析}
+
+\subsection{次元削減による可視化}
+
+抽出した高次元特徴ベクトルは直接可視化できないため，t-SNEを用いて2次元空間に次元削減を行い，作品ごとの特徴分布を観察する．また，類似度の高い特徴ベクトル群がどのような視覚的・構造的特徴を共有するかを考察する．
+
+\subsection{潜在空間上の類似度に基づく類似作品の分析}
+
+各モデルで抽出した特徴ベクトルを用い，作品ごとの特徴ベクトルの平均を作品ベクトルと定義する．指定作品と他作品の作品ベクトル間のユークリッド距離およびコサイン類似度に基づき，類似度の高い作品を特定する．モデル間で推薦結果を比較することで，特徴抽出の違いが推薦結果に与える影響を明らかにする．
+
+\subsection{階層クラスタリング}
+
+次元削減による可視化は相対的な類似度の概観を得る手法であるが，モデルが漫画原稿のどの側面を捉えているかを直接的に理解するには不十分である．そこで，平均連結法，重心法，ウォード法の3種類の階層クラスタリング手法を適用し，各モデルの特徴抽出傾向を詳細に分析する．これらの手法はクラスタの統合基準が異なり，特徴空間の構造を多角的に評価可能である．
+
+\begin{figure}[ht]
+    \centering
+    \includegraphics[width=0.5\textwidth]{figure/chapter_2/cluster.eps}
+    \caption{平均連結法，重心法，ウォード法の概念図}
+    \label{fig:chapter2_clustering}
+\end{figure}
+
+\section{実験結果}
+
+\subsection{次元削減による可視化}
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_2d.eps}
+        \caption{VGG-16特徴量の可視化}
+        \label{fig:chapter2_t-SNE_VGG}
+    \end{subfigure}
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_plot_res.eps}
+        \caption{CLIP学習済みResNet特徴量の可視化}
+        \label{fig:chapter2_t-SNE_resnet}
+    \end{subfigure}
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_plot_vit.eps}
+        \caption{CLIP学習済みViT特徴量の可視化}
+        \label{fig:chapter2_t-SNE_vit}
+    \end{subfigure}
+    \caption{VGG, ResNet, ViTを通した漫画原稿特徴量のt-SNEによる可視化}
+    \label{fig:chapter2_t-SNE_images}
+\end{figure}
+
+図\ref{fig:chapter2_t-SNE_images}に，VGG-16，CLIP学習済みResNet（RN50），およびViT（ViT-B/32）に基づく漫画原稿ページの特徴ベクトルをt-SNEで可視化した結果を示す．各点は1ページ分の特徴量を示し，色は異なる作品を表す．また，各モデルのクラスタ分離度（Cluster Separation Score, CSS）を表\ref{tab:chapter2_css_results}に示す．
+
+\begin{table}[h]
+    \centering
+    \caption{各特徴量におけるクラスタ分離度}
+    \label{tab:chapter2_css_results}
+    \begin{tabular}{l c}
+        \hline
+        モデル & クラスタ分離度 (CSS) \\
+        \hline
+        VGG-16 & 1.1170 \\
+        CLIP学習済みResNet (RN50) & 1.2182 \\
+        CLIP学習済みViT (ViT-B/32) & 1.1875 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+VGG-16の特徴空間（図\ref{fig:chapter2_t-SNE_VGG}）では特徴の分布が広範囲にわたり，明確なクラスタ形成は見られない．これは，VGG-16が分類タスクに最適化されたモデルであり，漫画特有のスタイルや構造を十分に捉えられていないためと考えられる．
+
+一方，CLIP学習済みResNetの特徴空間（図\ref{fig:chapter2_t-SNE_resnet}）では，作品ごとのクラスタが明確に分離されている．ResNetの畳み込み構造により局所特徴を捉えつつ，CLIPの学習により画像と言語の統合的特徴抽出が可能となっていると推察される．
+
+ViTの特徴空間（図\ref{fig:chapter2_t-SNE_vit}）もクラスタ形成が見られるが，分離度はResNetよりやや低い．ViTは畳み込み構造を持たず，画像全体の文脈的特徴を重視する一方，局所的情報の考慮が相対的に弱いためと考えられる．
+
+次に，作品「爆烈！かんふー娘（BakuretsuKungFuGirl）」と「デュアルジャスティス（DualJustice）」に着目する．
+
+図\ref{fig:chapter2_2work_sample}に両作品の原稿サンプルを示す．「爆烈！かんふー娘」はコミカルで柔らかな線が特徴的なラブコメであり，「デュアルジャスティス」はハイコントラストでダイナミックな構図を持つアクション作品である．
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}{0.4\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/Sample_bakuretsu.eps}
+        \caption{爆烈！かんふー娘}
+        \label{fig:chapter2_2work_sample_bakuretsu}
+    \end{subfigure}
+    \begin{subfigure}{0.4\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/Sample_dual.eps}
+        \caption{デュアルジャスティス}
+        \label{fig:chapter2_2work_sample_dual}
+    \end{subfigure}
+    \caption{爆烈！かんふー娘とデュアルジャスティスの原稿例}
+    \label{fig:chapter2_2work_sample}
+\end{figure}
+
+図\ref{fig:chapter2_tsne_comparison}に両作品の特徴ベクトルをt-SNEで可視化した結果を示す．VGG-16（図\ref{fig:chapter2_tsne_comparison}左）では両作品のクラスタ境界が曖昧で混在領域が見られる．これはVGG-16が局所的なエッジやテクスチャに依存し，ページ全体の構成や作風の違いを適切に反映できていないためと考えられる．
+
+一方，ResNet（中央）およびViT（右）では，両作品のクラスタが明確に分離している．
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/2work_vgg.eps}
+        \caption{VGG-16特徴量}
+        \label{fig:chapter2_2work_t-SNE_VGG}
+    \end{subfigure}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/2work_resnet.eps}
+        \caption{ResNet特徴量}
+        \label{fig:chapter2_2work_t-SNE_resnet}
+    \end{subfigure}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/2work_vit.eps}
+        \caption{ViT特徴量}
+        \label{fig:chapter2_2work_t-SNE_vit}
+    \end{subfigure}
+    \caption{爆烈！かんふー娘とデュアルジャスティスのt-SNEによる可視化結果}
+    \label{fig:chapter2_tsne_comparison}
+\end{figure}
+
+\subsection{潜在空間上の類似度に基づく類似作品の分析}
+
+推薦の基準作品として「LoveHina\_vol14」を指定し，各モデルにおける類似度上位5作品を表\ref{tab:chapter2_similar_vgg}～\ref{tab:chapter2_similar_vit}に示す．表中のEDはユークリッド距離，CSはコサイン類似度を示す．
+
+\begin{table}[htbp]
+    \centering
+    \caption{VGGにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
+    \label{tab:chapter2_similar_vgg}
+    \begin{tabular}{lcc}
+        \hline
+        作品 & ED & CS \\
+        \hline
+        LoveHina\_vol01 & 5.78 & 0.986 \\
+        Raphael & 9.26 & 0.963 \\
+        TennenSenshiG & 9.55 & 0.960 \\
+        Belmondo & 9.60 & 0.961 \\
+        MoeruOnisan\_vol01 & 9.74 & 0.959 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+    \centering
+    \caption{CLIP-ResNetにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
+    \label{tab:chapter2_similar_resnet}
+    \begin{tabular}{lcc}
+        \hline
+        作品 & ED & CS \\
+        \hline
+        LoveHina\_vol01 & 0.253 & 0.993 \\
+        HinagikuKenzan & 0.473 & 0.977 \\
+        Arisa & 0.474 & 0.977 \\
+        MagicStarGakuin & 0.516 & 0.971 \\
+        BakuretsuKungFuGirl & 0.522 & 0.974 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+    \centering
+    \caption{CLIP-ViTにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
+    \label{tab:chapter2_similar_vit}
+    \begin{tabular}{lcc}
+        \hline
+        作品 & ED & CS \\
+        \hline
+        LoveHina\_vol01 & 0.944 & 0.994 \\
+        HinagikuKenzan & 1.750 & 0.981 \\
+        Arisa & 1.849 & 0.978 \\
+        MagicStarGakuin & 2.017 & 0.976 \\
+        BakuretsuKungFuGirl & 2.030 & 0.975 \\
+        \hline
+    \end{tabular}
+\end{table}
+
+すべてのモデルで「LoveHina\_vol01」が最も類似度が高く，シリーズ内の一貫性が反映されていることが確認された．特にコサイン類似度は0.98以上であり，モデルを問わず同一シリーズ作品が近接している．
+
+ResNetとViTは推薦結果が一致し，HinagikuKenzan，Arisa，MagicStarGakuin，BakuretsuKungFuGirlが共通して選ばれた．これは両モデルが画像のグローバルな特徴を捉えていることを示唆する．一方，VGGでは異なる作品群が選出され，特徴抽出の違いが表れている．
+
+\begin{figure}[ht]
+    \centering
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/LOVE.jpg_(827x1170)_(1-1).eps}
+        \caption{ラブひな(14巻)}
+    \end{subfigure}
+    \hspace{5pt}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/Love1.jpg_(827x1170)_(1-1).eps}
+        \caption{ラブひな(1巻)}
+    \end{subfigure}
+    \hspace{5pt}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/HinagikuKEnzan.jpg_(827x1170)_(1-1).eps}
+        \caption{ひなぎく見参！}
+    \end{subfigure}
+
+    \vspace{10pt}
+
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/Arisa.jpg_(827x1170)_(1-1).eps}
+        \caption{ありさのじじょう}
+    \end{subfigure}
+    \hspace{5pt}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/magic.jpg_(827x1170)_(1-1).eps}
+        \caption{マジスタ}
+    \end{subfigure}
+    \hspace{5pt}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/bakuretsu.jpg_(827x1170)_(1-1).eps}
+        \caption{爆烈！かんふー娘}
+    \end{subfigure}
+
+    \caption{ResNet, ViTを用いた際の推薦元および推薦された作品}
+    \label{fig:chapter2_recommended_images}
+\end{figure}
+
+図\ref{fig:chapter2_recommended_images}に，ResNetおよびViTを用いた際の推薦元作品および推薦された作品の原稿画像を示す．推薦作品には大きな目や柔らかな輪郭線のキャラクターが多く登場し，感情表現が誇張されている特徴が見られた．コマ構成は対話中心でデフォルメ表現が多用され，背景は明るい日常風景が多い．物語傾向としては恋愛や人間関係を含むコミカルな展開が特徴的である．
+
+ResNetはCNN構造により局所的なエッジやテクスチャを保持しつつ，キャラクター配置や背景パターンを考慮してラブコメ特有の画風や構成を学習したと考えられる．ViTは画像全体の構造やコマ間の関係を抽出し，作品特徴を捉えた可能性がある．両モデルとも類似した表情やコマ構成の特徴を持つ作品を近接させており，ラブコメ作品の視覚的・物語的特徴を反映している．
+
+一方，VGGは局所的なエッジやテクスチャに基づく類似度算出であり，ResNetやViTとは異なる推薦結果を示した．ResNetはスキップコネクションにより高次構造特徴を抽出し，ViTは自己注意機構を用いて画像全体情報を考慮するため，両者は類似した推薦結果を示したが，ユークリッド距離には若干の差異が見られた．
+
+類似度指標の観点では，コサイン類似度はすべてのモデルで0.98以上と高く，作風の一貫性を捉えていることが示唆された．ユークリッド距離はVGGでばらつきが大きい一方，ResNetとViTでは変動が小さかった．
+
+以上より，VGGはローカル特徴に依存し，ResNetとViTはグローバル特徴を重視するモデル特性が反映されたと考えられる．
+
+\subsection{階層クラスタリング}
+
+各クラスタリング手法により，リンクマトリックス $(10601, 4)$ が生成され，これを用いてデンドログラムを作成した．図\ref{fig:chapter2_dendro_images}に，CLIP学習済みResNet特徴に対する各種階層クラスタリング結果の上位5階層を示す．
+
+\begin{figure}[t]
+    \centering
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/resnet_dendrogram.eps}
+        \caption{平均連結法}
+        \label{fig:chapter2_dendro_avg}
+    \end{subfigure}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/resnet_dendrogram-1.eps}
+        \caption{重心法}
+        \label{fig:chapter2_dendro_centroid}
+    \end{subfigure}
+    \begin{subfigure}{0.3\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/ward_resnet_dendrogram.eps}
+        \caption{ウォード法}
+        \label{fig:chapter2_dendro_ward}
+    \end{subfigure}
+    \caption{CLIP学習済みResNet特徴量の階層クラスタリング結果}
+    \label{fig:chapter2_dendro_images}
+\end{figure}
+
+平均連結法では，クラスタ内の点間距離の平均を基準とし，小規模クラスタが多く形成されやすい．重心法はクラスタの重心間距離を基準とし，少数の大規模クラスタが形成される傾向がある．ウォード法はクラスタ内分散の最小化を目指し，バランスの良いクラスタ構造を形成する．
+
+これらの結果から，クラスタリング手法の選択は特徴量の分布構造に応じて重要であり，ウォード法は均一かつ分離性の高いクラスタを生成し，解釈に有用であると考えられる．
+
+\section{まとめ}
+
+本章では，漫画原稿ページ画像を入力とし，既存のCNNおよびTransformerベースの学習済みモデルを用いて視覚的特徴を抽出・分析した．ページ全体を対象とすることで，画風や構成，線の密度といったマクロ的特徴を捉えることを目指した．
+
+実験の結果，VGG-16，CLIP学習済みResNet，ViTはそれぞれ異なる特徴を捉えており，特にCLIP学習済みResNetはスタイルの一貫性を反映した高いクラスタ分離度を示した．階層クラスタリングにおいては，手法によりクラスタ構造が大きく異なり，ウォード法が最もバランスの良いクラスタ形成を実現した．
+
+これらの知見は，後続の条件付き類似度学習や推薦システム構築における基盤となる．今後は，類似度指標の多様化やクラスタリング手法の最適化を進め，より精度の高い漫画推薦モデルの開発を目指す．

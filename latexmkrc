@@ -1,0 +1,10 @@
+$latex = 'platex -interaction=nonstopmode -file-line-error';
+$bibtex = 'pbibtex';
+$dvipdf = 'dvipdfmx -v %O -o %D %S';
+$makeindex = 'mendex %O -o %D %S';
+$pdf_mode = 3; 
+$out_dir = 'out';
+$ENV{TZ} = 'Asia/Tokyo';
+$ENV{PATH} = '/usr/local/Cellar/ghostscript/10.05.1/bin:' . $ENV{PATH};
+$ENV{OPENTYPEFONTS} = '/usr/share/fonts//:';
+$ENV{TTFONTS} = '/usr/share/fonts//:';

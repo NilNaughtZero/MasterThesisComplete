@@ -1,0 +1,23 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "latexmk watch (pLaTeX + dvipdfmx)",
+			"type": "shell",
+			"command": "latexmk",
+			"args": [
+				"-pdfdvi",
+				"-pvc",
+				"-interaction=nonstopmode",
+				"-synctex=1",
+				"-outdir=out",
+				"main.tex"
+			],
+			"isBackground": true,
+			"problemMatcher": [
+				"$latex"
+			],
+			"group": "build"
+		}
+	]
+}

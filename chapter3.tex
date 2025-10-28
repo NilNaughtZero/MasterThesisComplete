@@ -1,0 +1,500 @@
+% !TEX root = main.tex
+\chapter{条件付き漫画画像類似度ネットワーク}\label{chap:chapter3}
+%-------------------------------
+\section{はじめに}
+
+前章では，漫画原稿画像からの視覚的特徴抽出と推薦性能について，VGG16，CLIP-ResNet，ViTなど複数の深層学習モデルを比較・分析した．その結果，CLIP-ResNetは作品内の画風一貫性，ViTは構成やレイアウトの類似性をより強く捉える傾向が示された．
+
+しかし，漫画推薦においては「ジャンル」「年代」「読者層」など多様な観点が重要であり，単一の埋め込み空間で全ての類似性を同時に表現・制御することは困難である．また，推薦理由の説明性やユーザによる制御性も求められる．
+
+そこで本章では，前章の視覚的特徴分析を踏まえ，\textbf{Conditional Similarity Networks (CSNs)}\cite{veit2017conditional} を導入し，ジャンル・年代・ターゲット（読者層）など複数の観点ごとに意味的部分空間を分離・制御可能な推薦基盤を構築する．
+CSNsは，条件ごとに埋め込み空間の一部を活性化することで，ユーザが重視したい観点（例：ジャンル，年代，読者層）に応じた推薦を柔軟に制御できる点が特徴である．
+本章では，CLIP等による画像特徴抽出とCSNsによる条件付き類似度学習を組み合わせ，\textbf{多視点・多条件に対応した漫画推薦システム}の実現と，推薦根拠の透明性向上を目指す．
+
+本手法により，ユーザは「ジャンルが似ている作品」「同じ年代の作品」「同じ読者層向けの作品」など，目的に応じた多様な観点での推薦を受けることが可能となる．
+また，視覚情報に基づく推薦の限界や，抽象度の高い属性（例：ジャンル）に対する課題も明らかにし，次章で物語的特徴の導入へと論理的に接続する．
+
+\vspace{-6pt}
+\begin{align}
+\mathcal{L}_T(x_i, x_j, x_l, c;\ m, \theta)
+= \ & \max\left\{ \begin{aligned}
+& 0,\ D(x_i, x_j;\ m_c) \\
+& - D(x_i, x_l;\ m_c) + h
+\end{aligned} \right\}
+\label{eq:chapter3_triplet_loss}
+\end{align}
+
+
+ここで$x_i$はアンカー，$x_j$はネガティブ，$x_l$はポジティブサンプル，$h$はマージンである．距離関数$D$は，マスク$m_c$を適用したユークリッド距離として次\ref{eq:chapter3_masked_distance}のように定義される：
+
+
+
+\vspace{-6pt}
+\begin{align}
+D(x_i, x_j;\ m_c) = \left\| f(x_i)\ m_c - f(x_j)\ m_c \right\|_2
+\label{eq:chapter3_masked_distance}
+\end{align}
+
+これにより，条件ごとの意味的部分空間において，視点別の距離最小化が可能となる．
+
+
+\section{提案法}
+
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/chapter_3/CSMNs.eps}
+  \caption{深層学習に基づく内容ベースフィルタリング推薦}\label{fig:chapter3_deep}
+\end{figure}
+
+本研究では，CSNsの枠組みを応用し，漫画作品に対してGenre(ジャンル)，Target(対象読者層)，Age(年代)の3条件に基づく推薦システムの構築を試みる．各条件$c$に対応するマスク$m_c$を用いて，埋め込み空間を三つの意味的部分空間に分割し，条件ごとの類似性に対して適切な距離学習を行った．
+
+使用した特徴量抽出器としては，ImageNetで事前学習されたResNet-18をベースとする原論文の設定に加えて，CLIPにより事前学習されたResNet-50およびViT-B/32を採用した．各モデルでは最終層を除去し，学習可能な63次元の出力層を追加した．これは，3条件に基づくマスクの次元割り当て（21次元×3条件）を容易にするためである．また，いずれのモデルにおいても全体をファインチューニングする設定とした．
+
+
+
+\section{実験}
+
+
+\subsection{データセット}
+
+ 本研究では，漫画の原稿基づく特徴量抽出のために，Manga109\cite{fujimoto2016manga109} を用いる．本データセットは学術研究向けの漫画画像データセットであり，日本のプロ漫画家による109作品を収録している．実験に先立ち，109作品を訓練・検証・テストセットとして，それぞれ70作品，15作品，24作品に分割した．分割に際しては，各セットにおけるAge(出版年代)・Target(対象読者層)・Genre(ジャンル)の3属性の出現分布が可能な限り近くなるよう配慮した．
+
+ 
+\vspace{10pt}
+\textbf{データセット分割手法}
+
+本研究では，モデルの学習・検証・評価に用いる Train／Val／Test の分割において，各属性（Genre，Target，Age）のラベル分布に偏りが生じないようにすることが重要である．そのため，分割のバランスを定量的に評価する指標として，Jensen-Shannon（JS）距離を用いる．
+
+JS距離は，2つの確率分布の類似度を測る指標であり，分布が一致するほど0に近く，異なるほど値が大きくなる．本研究では，各分割に含まれる作品のラベル出現頻度をカウントし，正規化することで，属性ラベルの確率分布を構築する．
+
+図~\ref{fig:chapter3_js_score}に，スコア算出の処理フローを示す．各属性において，Train／Val／Test 間の分布の類似度を JS 距離により定量化する．2つの確率分布 $P$，$Q$ に対する JS 距離は，以下の式~\ref{eq:chapter3_JS}で定義される．
+
+
+\vspace{-15pt}
+\begin{equation}
+\mathrm{JS}(P \parallel Q) = \frac{1}{2} \mathrm{KL}(P \parallel M) + \frac{1}{2} \mathrm{KL}(Q \parallel M), \quad M = \frac{1}{2}(P + Q)
+\label{eq:chapter3_JS}
+\end{equation}
+
+ここで，$\mathrm{KL}(P \parallel M)$ は Kullback-Leibler 距離を表す．Age，Target，Genre の各属性に対して，Train，Val，Test の3ペア間における JS 距離を算出し次のスコア式~\ref{eq:chapter3_JS_Age} ～ \ref{eq:chapter3_JS_Genre} を定義する．
+
+\vspace{-15pt}
+\begin{align}
+\mathrm{JS}_{\text{Age}} &= \mathrm{JS}(A_{\text{train}}, A_{\text{val}}) + \mathrm{JS}(A_{\text{train}}, A_{\text{test}}) + \mathrm{JS}(A_{\text{val}}, A_{\text{test}}) \label{eq:chapter3_JS_Age} \\
+\mathrm{JS}_{\text{Target}} &= \mathrm{JS}(S_{\text{train}}, S_{\text{val}}) + \mathrm{JS}(S_{\text{train}}, S_{\text{test}}) + \mathrm{JS}(S_{\text{val}}, S_{\text{test}}) \label{eq:chapter3_JS_Target} \\
+\mathrm{JS}_{\text{Genre}} &= \mathrm{JS}(T_{\text{train}}, T_{\text{val}}) + \mathrm{JS}(T_{\text{train}}, T_{\text{test}}) + \mathrm{JS}(T_{\text{val}}, T_{\text{test}}) \label{eq:chapter3_JS_Genre}
+\end{align}
+
+これらの和を，分割の適切さを評価する総合指標 $\mathrm{Total\ Score}$ として定義する．その定義式を式~\ref{eq:chapter3_total}に示す．
+
+\begin{equation}
+\mathrm{Total\ Score} = \mathrm{JS}_{\text{Age}} + \mathrm{JS}_{\text{Target}} + \mathrm{JS}_{\text{Genre}}
+\label{eq:chapter3_total}
+\end{equation}
+
+\begin{figure}[tp]
+    \centering
+  \includegraphics[width=0.8\textwidth]{figure/chapter_3/JS01.eps}
+    \caption{Split作成のためのJS距離に基づくスコア算出}\label{fig:chapter3_js_score}
+\end{figure}
+
+この分割操作を異なる乱数シードで1000回実行し，$\mathrm{Total\_Score}$が最小となる分割を最終的なデータセット構成として採用した．各セットにおける属性の分布は表~\ref{tab:chapter3_age_distribution}〜\ref{tab:chapter3_genre_distribution}に示す．
+
+\begin{table}[htbp]
+  \centering
+  \caption{Age（年代）におけるデータ分布}\label{tab:chapter3_age_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    年代 & Train (70) & Val (15) & Test (24) \\
+    \hline
+    1970's  & 4 (5.71\%)  & 1 (6.67\%)   & 2 (8.33\%)   \\
+    1980's  & 17 (24.29\%)& 3 (20.00\%)  & 4 (16.67\%)  \\
+    1990's  & 28 (40.00\%)& 6 (40.00\%)  & 11 (45.83\%) \\
+    2000's  & 20 (28.57\%)& 5 (33.33\%)  & 7 (29.17\%)  \\
+    2010's  & 1 (1.43\%)  & 0 (0.00\%)   & 0 (0.00\%)   \\
+    \hline
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Target（対象読者層）におけるデータ分布}\label{tab:chapter3_target_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    読者層 & Train (70) & Val (15) & Test (24) \\
+    \hline
+    boy        & 29 (41.43\%) & 5 (33.33\%) & 9 (37.50\%) \\
+    girl       & 16 (22.86\%) & 4 (26.67\%) & 5 (20.83\%) \\
+    young men  & 15 (21.43\%) & 4 (26.67\%) & 7 (29.17\%) \\
+    lady       & 10 (14.29\%) & 2 (13.33\%) & 3 (12.50\%) \\
+    \hline
+  \end{tabular}
+\end{table}
+\setlength{\tabcolsep}{4pt}  % デフォルトはたいてい6pt
+\begin{table}[htbp]
+  \centering
+  \caption{Genre（ジャンル）におけるデータ分布}\label{tab:chapter3_genre_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    ジャンル & Train (70) & Val (15) & Test (24) \\
+    \hline
+    battle               & 6 (8.57\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    four-frame cartoons  & 3 (4.29\%)   & 1 (6.67\%)   & 1 (4.17\%)   \\
+    love romance         & 10 (14.29\%) & 1 (6.67\%)   & 2 (8.33\%)   \\
+    romantic comedy      & 9 (12.86\%)  & 1 (6.67\%)   & 3 (12.50\%)  \\
+    science fiction      & 8 (11.43\%)  & 3 (20.00\%)  & 3 (12.50\%)  \\
+    fantasy              & 10 (14.29\%) & 1 (6.67\%)   & 1 (4.17\%)   \\
+    humor                & 10 (14.29\%) & 4 (26.67\%)  & 1 (4.17\%)   \\
+    animal               & 2 (2.86\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    historical drama     & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    suspense             & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    horror               & 2 (2.86\%)   & 0 (0.00\%)   & 0 (0.00\%)   \\
+    sports               & 4 (5.71\%)   & 1 (6.67\%)   & 5 (20.83\%)  \\
+    \hline
+  \end{tabular}
+\end{table}
+\setlength{\tabcolsep}{6pt}  % 他の表に影響が出ないように戻す
+
+年代（Age）および対象読者層（Target）は，各セット間で大きな偏りがなく，バランスの取れた分割となっている．一方，ジャンル（Genre）はカテゴリ数および作品数の制約から一部に偏りが見られ，\texttt{humor}や\texttt{sports}の偏在，\texttt{horror}の欠如が確認される．
+
+なお，Trainセットには主要なジャンルが網羅されており，学習に必要な多様性はおおむね確保されている．以上より，実用上十分に妥当な分割と評価できる．
+\subsection{トリプレットの作成}
+
+各 Split に対して、可能な限り多くの「作品トリプレット」$(w^{(a)}, w^{(f)}, w^{(c)})$を生成する．ここで $w^{(a)}$ はアンカー作品，$w^{(f)}$ は Far（遠い）作品，$w^{(c)}$ は Close（近い）作品を意味する．
+
+ある Split $S$ 内の各作品 $w_i \in S$ をアンカー $w^{(a)}$ とし，そのラベル情報に基づいて，カテゴリ $c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}$ ごとに，同一 Split 内の他の作品 $w_j \in S \setminus \{w_i\}$ を以下の基準で分類する：
+
+- $w_j$ が $w_i$ と異なるラベルを持つ場合：Far 候補
+- $w_j$ が $w_i$ と同じラベルを持つ場合：Close 候補
+
+アンカー $w_i$ に対してカテゴリ $c$ における Far 候補数を $N^{(S)}_i(c,\mathrm{Far})$，Close 候補数を $N^{(S)}_i(c,\mathrm{Close})$ とすると，カテゴリ $c$ に基づいて構成可能なトリプレット数 $N^{(S)}_i(c,\mathrm{trip})$ は，以下の式~\ref{eq:chapter3_triplet_each}で定義される．
+
+\begin{equation}
+N^{(S)}_i(c,\mathrm{trip}) = N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_each}
+\end{equation}
+
+Split $S$ 全体でカテゴリ $c$ に基づいて構成されるトリプレットの総数は以下の式~\ref{eq:chapter3_triplet_category}で定義される．
+
+\begin{align}
+N^{(S)}(c,\mathrm{trip}) 
+&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{trip}) \notag \\
+&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_category}
+\end{align}
+
+さらに，全カテゴリにおける Split $S$ の総トリプレット数は，以下の式~\ref{eq:chapter3_triplet_total}ようにカテゴリ $c$ と作品 $w_i$ の両方に渡って合計することで定義される．
+
+\begin{equation}
+N^{(S)}_{\mathrm{trip}} = \sum_{c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}} \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_total}
+\end{equation}
+
+
+実際に得られた作品トリプレット数を表~\ref{tab:chapter3_triplet_counts}に示す．
+
+\begin{table}[htbp]
+\centering
+\caption{各Splitにおけるカテゴリ別作品トリプレット数}\label{tab:chapter3_triplet_counts}
+\begin{tabular}{lccc}
+\hline
+カテゴリ & Train & Val & Test \\
+\hline
+Age    & 65,960  & 542   & 2,428 \\
+Target & 63,202  & 490   & 2,300 \\
+Genre  & 28,254  & 204   & 852   \\
+\hline
+合計   & 157,416 & 1,236 & 5,580 \\
+\hline
+\end{tabular}
+\end{table}
+
+
+構成されたトリプレットはシャッフルされ、任意の指定数$N_{\mathrm{trip}}$（例：500）ずつカテゴリごとにサンプリングされる。これにより、各Splitにおいて最大で$3 \times N_{\mathrm{trip}}$個の多様なカテゴリに基づくトリプレットが得られる。
+
+次に、各作品トリプレット$(w^{(a)}, w^{(p)}, w^{(n)})$に対して、それぞれの作品から複数のページ画像を用いた「ページトリプレット」を構成する。各作品に含まれるページ数をそれぞれ$N_a$（アンカー），$N_p$（Positive），$N_n$（Negative）としたとき，1つの作品トリプレットから生成される最大のページトリプレット数は，
+
+
+\vspace{-15pt}
+\begin{equation}
+N_{\mathrm{page}} = N_a \times N_p \times N_n
+\label{eq:chapter3_page_triplet}
+\end{equation}
+
+である。これらのページトリプレットは，トリプレットロスによる学習に用いられる。
+
+
+\subsection{訓練詳細}
+
+本研究では，3種類の特徴量抽出モデルを用いてCSNsの訓練を行った．
+1つ目はImageNetで事前学習されたResNet-18であり，元論文のZapposデータセットに対する構成と同様である．
+2つ目および3つ目は，CLIPにより事前学習されたResNet-50（RN50）およびVision Transformer（ViT-B/32）である．
+いずれのモデルにおいても，出力層を除去し，学習可能な重みを持つ63次元の埋め込み層を新たに追加した．
+全層をファインチューニング可能な状態で訓練を行った．
+
+訓練にはADAM~\cite{kingma2017adammethodstochasticoptimization} オプティマイザを用い，学習率は$\alpha = 5 \times 10^{-8}$，$\beta_1 = 0.1$，$\beta_2 = 0.001$とした．
+各ミニバッチは8個のトリプレットから構成され，各条件に対して等しい割合でサンプリングを行った．
+すべてのモデルは5エポックにわたって訓練し，バリデーションセットで最高性能を示したスナップショットをテスト時に用いた．
+
+\subsubsection{条件付きページトリプレットの作成}
+
+条件付き作品トリプレット $(w^{(a)}, w^{(n)}, w^{(p)}, c)$ は作品単位での三つ組である．これをもとに，個々の作品に含まれる原稿ページ画像を用いた条件付きページトリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ の作成手法について述べる．ここで，$x_{(a)}$ はアンカー（Anchor）ページ，$x_{(p)}$ は正例（Positive）ページ，$x_{(n)}$ は負例（Negative）ページを表し，それぞれ対応する作品 $w^{(a)}, w^{(p)}, w^{(n)}$ に属するページ画像からランダムに選定される．Anchor，Positive，Negativeに対し選択するページ数を(A:N:P)と表す．
+
+
+\begin{table}[t]
+    \centering
+    \caption{学習用（Train）に使用したページトリプレット構成}
+    \label{tab:train_triplet}
+    \begin{tabular}{ccc}
+    \hline
+    \# of Triplets/c & A:N:P & Total\\
+    \hline
+    5k   & (1:1:1) & 15k \\
+    12.5k  & (1:1:1) & 37.5k \\
+    25k  & (1:1:1) & 75k \\
+    \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{検証用（Validation）に使用したページトリプレット構成}
+\label{tab:val_triplet}
+\begin{tabular}{cccc}
+\hline
+\# of Triplets/c & Val/c & A:N:P & Total\\
+\hline
+5k   & 100   & (5:1:1) & 0.5k \\
+12.5k  & 150   & (5:2:1) & 1.5k \\
+25k  & 200   & (5:3:1) & 3k \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{評価用（Test）に使用したページトリプレット構成}
+\label{tab:test_triplet}
+\begin{tabular}{ccc}
+\hline
+\# of Triplets/c & A:N:P & Total\\
+\hline
+ 800   & (3:2:1) & 4.8k \\
+\hline
+\end{tabular}
+\end{table}
+
+
+学習・検証・評価における条件ごとのトリプレットの構成と総数を表\ref{tab:train_triplet}から\ref{tab:test_triplet}に示す．
+学習（Train）は表\ref{tab:chapter3_triplet_counts}に示したトリプレット集合から条件$c \in \{\text{Age, Target, Genre}\}$ ごとに $N_{\mathrm{trip}}$（5000，12500，25000）件をランダムにサンプリングした選択するページ数(A:N:P)は1枚ずつとした．
+検証（Validation）においては，Train時のトリプレット数に対し約10\%のページトリプレットを確保することを目安とした．
+ただし表\ref{tab:chapter3_triplet_counts}に示される通り条件ごとのValidation用作品トリプレット数には上限があるため，最も少ないGenre条件（200件）に基づきAgeおよびTargetからも最大200件ずつを選定した．
+この制約の下で，Anchor，Positive，Negativeに対し選択するページ数(A:N:P)を調整した．
+評価（Test）に関しても同様に，Genre条件における上限を基準とし，各条件から均等に800件の作品トリプレットを選出した．
+Testにおけるページトリプレット数は，学習時の$N_{\mathrm{trip}}$に依存せず一定とし，汎化性能を比較可能な状態で評価を行えるようにした．
+
+
+\subsection{評価指標}
+
+\subsubsection{トリプレット正解率}
+
+提案法の評価のため埋め込み空間上でのトリプレット正解率（Accuracy）を算出した．
+評価用の条件付き原稿トリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ に対し次式 (\ref{eq:triplet_distance_test}) が $0$ 以上となる割合を算出した．
+チャンスレートは 50\% である．
+\begin{align}
+D_{\mathrm{test}}(x_i, x_j, x_l, c; m) &= D(x_i, x_j; m_c) - D(x_i, x_l; m_c)  \label{eq:triplet_distance_test} 
+\end{align}
+
+\subsubsection{平均適合率}
+
+以降の評価は正解率が最も高かったCLIP-RN50モデルに限定して行う．
+提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し評価を実施した．
+Testに含まれる約2400枚の画像をアンカー $q$ とし，属性条件 $c$ の空間上でTop-1000の最近傍検索を行った結果とラベルの一致率を算出した．
+提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し平均適合率Average Precision（AP）を用いた評価を実施した．
+これは，アンカー $q$ に対する検索結果の上位 $k$ 件における正解率を示す指標であり，特に情報検索の文脈において広く用いられている．
+
+評価指標には，アンカー $q$ に対する平均適合率Average Precision（AP）を用い，式（\ref{eq:ap}），（\ref{eq:precision}）に従って定義される．
+属性条件 $c$ における一致アイテムが上位に存在するほど，$\mathrm{AP}^{(c)}(q)$ は1に近づく．
+全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均することで，各属性に対するmean Average Precision（mAP）を算出し，各埋め込み空間を評価した．
+
+\begin{align}
+\mathrm{AP}^{(c)}(q) &= \frac{1}{R} \sum_{k=1}^{K} P(k) \cdot \mathrm{rel}^{(c)}(k) \label{eq:ap} \\
+P(k) &= \frac{1}{k} \sum_{i=1}^{k} \mathrm{rel}^{(c)}(i) \label{eq:precision}
+\end{align}
+ここで$K$ は検索上限（1000），$R$ は正解数，$\mathrm{rel}^{(c)}(k)$ は検索結果の上位 $k$ 番目がアンカーと属性条件 $c$ において一致すれば1，それ以外は0を返す．これをもとに全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均しmean Average Precision（mAP）を得る．これは各条件付き空間における意味的一貫性の強さを示す．
+
+
+\subsubsection{トリプレット数の違いによる正解率の変化}
+
+\begin{table}[t]
+  \centering
+  \caption{トリプレット数別の各モデルのTotal Accuracy（\%）}
+  \begin{tabular}{c||c|c|c} \hline
+    \# of Triplets & ResNet18 & CLIP-RN50 & CLIP-ViT \\ \hline\hline
+    5k    & 52.94    & 56.17     & 51.40     \\ \hline
+    12.5k   & 54.21    & 57.48     & 52.43     \\ \hline
+    25k   & 54.52    & \textbf{60.31}     & 53.28     \\ \hline
+  \end{tabular}
+  \label{tab:cmsn_total_masked}
+\end{table}
+
+表\ref{tab:cmsn_total_masked}に，トリプレット数を変化させた場合における各モデルのTotal Accuracyの比較結果を示す．
+表から，トリプレット数の増加に伴い正解率が向上する傾向が確認できる．
+特にCLIP-RN50では25k件のトリプレットを用いた際に60.31\%のTotal Accuracyを記録し，最も高い性能を示した．一方ResNet18およびCLIP-ViTにおける性能向上は緩やかであった．
+
+CLIP-RN50は多様な事前学習データに基づき，視覚特徴の表現力が高く，条件$c$に応じた類似度の識別に有効であったと考えられる．一方で正解率は最大でも約60\%にとどまり，ImageNetベースのCSNs元論文の結果（約90\%）と比べて低く，漫画画像の視覚情報のみを用いた類似度学習には限界があることが示唆される．
+
+\subsubsection{条件別のトリプレット正解率}
+
+\begin{table}[t]
+  \centering
+  \caption{25k件学習時の各モデルの条件別正解率（\%）}
+  \begin{tabular}{c||c|c|c|c} \hline
+    Model  & Age & Target & Genre & Total \\ \hline\hline
+    ResNet18   & 51.71 & 62.04 & 49.84 & 54.52 \\ \hline
+    CLIP-RN50   & \textbf{58.02} & \textbf{66.57} & \textbf{56.04} & \textbf{60.31} \\ \hline
+    CLIP-ViT    & 51.07 & 58.25 & 50.44 & 53.28 \\ \hline
+  \end{tabular}
+  \label{tab:condition_accuracy_masked}
+\end{table}
+
+続いて各モデルの異なる条件（年齢層（Age），対象読者（Target），ジャンル（Genre））に対する分類性能を比較した．表\ref{tab:condition_accuracy_masked}に，学習に25k件のトリプレットを用いた場合の，各モデルにおける（Total Accuracy）および条件別正解率（\%）を示す．CLIP-RN50は全条件において他モデルより高い性能を示し，Target条件では66.57\%と最も高かった．これは，読者層に関わる構図や描線といった視覚的特徴を，視覚と言語の事前学習を通じて適切に捉えた結果と考えられる．
+
+一方，Genre条件では50\%前後にとどまり，ジャンルのような抽象度の高い属性は画像特徴のみでは捉えにくいことが分かる．また1作品に対して1つのジャンルラベルしかないため，複数ジャンルの要素を含む作品に対して正確な学習が困難であった可能性もある．Age条件では，CLIP-RN50が58.02\%と最も高かった一方，ResNet18・CLIP-ViTは51\%前後にとどまった．この差異から，CLIP-RN50が登場人物の描写や構図など，年代的傾向に関連する視覚要素を他モデルよりも効果的に学習していたと考えられる．
+
+
+\subsubsection{マスク有無別の正解率}
+
+
+\begin{table}[t]
+\centering
+\caption{25k件学習時のマスク有無別Total Accuracy（\%）}
+\begin{tabular}{c||c|c|c} \hline
+Mask & RN18 & CLIP-RN50 & CLIP-ViT\\ \hline\hline
+w/o  & 55.39 &  \textbf{60.19} & 54.02  \\ \hline
+w    & 54.52 &  \textbf{60.31} & 53.28  \\ \hline
+\end{tabular}
+\label{tab:total_acc_mask_comparison}
+\end{table}
+
+本節では，マスクの有無における差について検討する．
+表\ref{tab:total_acc_mask_comparison}に各モデルに対し25k件のトリプレットで学習した際の，マスクあり（w）／なし（w/o）のTotal Accuracy（\%）を示す．
+CLIP-RN50では，マスクありの条件においてわずかに正解率が向上したが，ResNet18およびCLIP-ViTではいずれも精度が低下した．
+この結果は，漫画画像においてジャンル，対象読者層，年代条件間の視覚的差異が曖昧であること，マスクの次元数に制約があること，および抽象的な条件と視覚特徴との対応関係が弱いことなどに起因すると考えられる．
+
+\subsubsection{平均適合率による評価}
+
+\begin{table}[t]
+  \centering
+  \caption{属性ごとの検索に対するmean Average Precision（mAP）}
+  \label{tab:retrieval_map}
+  \begin{tabular}{ccc} \hline
+    Age & Target & Genre \\ \hline
+    0.3660   & 0.3370        & 0.1652       \\ \hline
+  \end{tabular}
+\end{table}
+
+CLIP-RN50モデルを対象に，Test約2400枚の画像をアンカー $q$ とし条件 $c$ の空間上でTop-1000の最近傍探索を行い評価した．
+表\ref{tab:retrieval_map}に，各属性におけるのmAPを示す．
+全体として大きな差が見られず，マスク条件による性能差も限定的であった．
+情報検索においてmAPが0.5以上であれば比較的高い性能であると評価されるが，本実験では最大でも0.3874にとどまっており十分とは言えなかった．
+特にGenre属性は他属性に比べmAPが一貫して低く，視覚的特徴だけではジャンルを識別することが難しいことが示唆される．
+
+\section{実際に近い位置にある原稿の例}
+
+本節では，ある原稿ページをアンカーとしたときに，埋め込み空間上で近い位置にあるページ例を示す．以下では2つのアンカー例について，それぞれTop-1〜Top-3の近傍ページを併せて提示する．
+
+\begin{figure}[t]
+  \centering
+  % 1段目
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \setlength{\fboxsep}{0pt}%
+    \fcolorbox{black}{white}{\includegraphics[height=0.28\textheight]{figure/chapter_3/pages/1.eps}}
+    \subcaption{Anchor}\label{fig:chapter3_near_ex1_anchor}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/2.eps}
+    \subcaption{Top-1}\label{fig:chapter3_near_ex1_top1}
+  \end{subfigure}
+
+  \vspace{4pt}
+
+  % 2段目
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/3.eps}
+    \subcaption{Top-2}\label{fig:chapter3_near_ex1_top2}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/4.eps}
+    \subcaption{Top-3}\label{fig:chapter3_near_ex1_top3}
+  \end{subfigure}
+
+  \caption{アンカー原稿と近い位置にあるページ例（例1）}\label{fig:chapter3_near_examples_1}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  % 1段目
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \setlength{\fboxsep}{0pt}%
+    \fcolorbox{black}{white}{\includegraphics[height=0.28\textheight]{figure/chapter_3/pages/5.eps}}
+    \subcaption{Anchor}\label{fig:chapter3_near_ex2_anchor}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/6.eps}
+    \subcaption{Top-1}\label{fig:chapter3_near_ex2_top1}
+  \end{subfigure}
+
+  \vspace{4pt}
+
+  % 2段目
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/7.eps}
+    \subcaption{Top-2}\label{fig:chapter3_near_ex2_top2}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/8.eps}
+    \subcaption{Top-3}\label{fig:chapter3_near_ex2_top3}
+  \end{subfigure}
+
+  \caption{アンカー原稿と近い位置にあるページ例（例2）}\label{fig:chapter3_near_examples_2}
+\end{figure}
+
+これらの例から，提案法が構築した条件付き埋め込み空間における最近傍の傾向として，以下が観察された．
+
+\begin{itemize}
+  \item[\checkmark] 類似と判定された原稿の多くは，\textbf{コマ割り構造や画像の密度感}（パネル数・縦横比・余白やノド・吹き出しの量など）の一致に準拠して近傍化される．
+  \item[\checkmark] \textbf{図形的に類似したページ}が上位に集まりやすく，\textbf{画風（線のタッチ・トーン・描線の細さ等）の近さ}は十分に捉えきれていない．図\ref{fig:chapter3_near_examples_1}および図\ref{fig:chapter3_near_examples_2}では，作品が異なってもアンカーと似たレイアウト統計を持つページがTop-$k$に選ばれている．
+  \item[\checkmark] 図\ref{fig:chapter3_near_examples_2}(b) のように，\textbf{回転方向などの幾何的差異}が残る例も見られ，前処理やデータ拡張の影響が部分的に残っている．
+\end{itemize}
+
+これらの所見は，定量評価における結果（表\ref{tab:retrieval_map} の各属性のmAPが0.5未満，特に\textit{Genre}で低い）とも整合的である．すなわち，本実験の特徴表現はレイアウトや密度といった\textbf{構図統計}には敏感である一方，作画上の\textbf{画風的差異}を十分には弁別できていない．
+
+このギャップを縮め，画風とレイアウトの両面で頑健な近傍を得るために，次のような改善方針が有効と考える：
+
+\begin{enumerate}
+  \item \textbf{レイアウトと画風の分離表現}：パネル検出に基づく記述子（パネル数・面積比・ガター分布など）を別枝で学習し，画風特徴と多タスクで統合する（CSNsのマスクを「Layout/Style」等に拡張）．
+  \item \textbf{画風重視の前処理と学習}：xDoG/二値化など線画強調の前処理，スタイル距離（例：Gram行列）に基づく補助損失，および「レイアウトは近いが画風が異なる」\textit{ハードネガティブ}のマイニングを導入する．
+  \item \textbf{幾何正規化と拡張}：回転・反転の正規化，あるいは対応するデータ拡張を強化して幾何不変な特徴を学習させる．
+\end{enumerate}
+
+以上より，\textbf{視覚的特徴のみに準拠したページレベルの推薦には一定の限界}があり，画風の抽出を強化する学習設計とともに，次章で扱う物語的・感情的側面の補完が必要である．
+
+%-------------------------------
+\section{まとめ}
+
+本章では，前章で得られた視覚的特徴分析の結果を踏まえ，Conditional Similarity Networks（CSNs）を用いた多視点・多条件推薦の枠組みを提案し，漫画原稿画像のみからジャンル・年代・読者層など複数観点に基づく推薦の実現可能性を検証した．
+その結果，CLIP-RN50による特徴抽出とCSNsの組み合わせは一定の推薦性能を示したが，抽象度の高い属性（特にジャンル）に関しては視覚情報のみでは十分に弁別できない限界も明らかとなった．
+また，条件ごとの推薦制御・説明性向上の有効性も示された．
+
+このように，\textbf{視覚的特徴に基づく推薦は，作品の画風や構成の類似性を捉える上で有効}である一方，物語内容や読者体験といった意味的・感情的側面の推薦には限界がある．
+そこで，次章では視覚的アプローチを補完するものとして，\textbf{物語の感情的展開（感情アーク）}に着目し，読者体験や物語構造を反映した新たな推薦手法の提案へと論を進める．

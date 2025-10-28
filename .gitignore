@@ -1,0 +1,41 @@
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.brf
+*.dvi
+*.fdb_latexmk
+*.fls
+*.idx
+*.ilg
+*.ind
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.run.xml
+*.snm
+*.synctex.gz
+*.synctex(busy)
+*.toc
+*.upa
+*.upb
+*.xdv
+
+# latexmk output directory
+out/
+
+# Editor/OS files
+.DS_Store
+*.swp
+*.bak
+*~
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Converted/temporary images (optional; keep sources only)
+imgprocessor/out/
