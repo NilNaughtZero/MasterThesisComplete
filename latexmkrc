@@ -1,4 +1,4 @@
-$latex = 'platex -interaction=nonstopmode -file-line-error';
+$latex = 'platex -interaction=nonstopmode -file-line-error -synctex=1';
 $bibtex = 'pbibtex';
 $dvipdf = 'dvipdfmx -v %O -o %D %S';
 $makeindex = 'mendex %O -o %D %S';
