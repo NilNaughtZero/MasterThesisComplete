@@ -14,9 +14,9 @@
 				"main.tex"
 			],
 			"isBackground": true,
-			"problemMatcher": [
-				"$latex"
-			],
+			"runOptions": {
+				"runOn": "folderOpen"
+			},
 			"group": "build"
 		}
 	]
