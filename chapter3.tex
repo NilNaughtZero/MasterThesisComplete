@@ -1,498 +1,496 @@
 % !TEX root = main.tex
-\chapter{条件付き漫画画像類似度ネットワーク}\label{chap:chapter3}
-%-------------------------------
+\chapter{LLMによる感情アーク抽出と推薦への応用}\label{chap:3}
+
 \section{はじめに}
+前章では漫画原稿画像から抽出した視覚的特徴量に基づく推薦枠組みを提示した．
+結果画風・コマ構成など視覚的特徴には一定の識別能力があるものの，ジャンルなどの物語全体の構造が大きく関わる属性を捉えることには限界があることが示唆された．
+本章ではこの限界を補うべく，物語の時間的展開に基づく意味的特徴量として感情アーク（emotional arc）の導入を検討し，推薦指標としての活用可能性を検証する．
+具体的には，マルチモーダルLLM（LMM）を用いて抽出された感情の時系列データが作品固有の物語の型をどの程度表現し，推薦精度の向上に寄与するかを明らかにすることを目的とする．
 
-前章では，漫画原稿画像からの視覚的特徴抽出と推薦性能について，VGG16，CLIP-ResNet，ViTなど複数の深層学習モデルを比較・分析した．その結果，CLIP-ResNetは作品内の画風一貫性，ViTは構成やレイアウトの類似性をより強く捉える傾向が示された．
+\section{関連研究}
+書籍・映画・音楽などを対象とした内容ベース推薦では，あらすじやレビュー，タグ等の情報を用いた手法が主流である\cite{奥健太2019楽曲推薦システム, zhang2023survey_recsys}．
+ジャンルや雰囲気などの属性の手動アノテーションに基づく推薦手法が提案されているが，アノテーションの主観性・コスト・属性多様性の限界が指摘されてきた．
+近年ではBERT などの事前学習型言語モデルを用いて文書埋め込みを取得し，表現力を大きく向上させている\cite{zhang2023survey_recsys, liu2024multimodal_recsys}．
+さらに近年ではストーリー埋め込み（story embedding）やナラティブ埋め込み（narrative embedding）といった，物語構造・キャラクターの関係など高次の意味情報を捉える研究も活発化している\cite{bansal2022narrative_embeddings, gupta2023story2vec_transformer, LEE2020103235, hatzel2024story}．
+本研究ではこの文脈を踏まえ，物語的・感情的特徴の活用により従来手法の改善を目指す．
 
-しかし，漫画推薦においては「ジャンル」「年代」「読者層」など多様な観点が重要であり，単一の埋め込み空間で全ての類似性を同時に表現・制御することは困難である．また，推薦理由の説明性やユーザによる制御性も求められる．
+漫画分野における意味的特徴に基づく推薦として，村瀬らは作品の概要文から重み付き文書ベクトルを作成しその類似度に基づく推薦を提案している\cite{村瀬尊好2012n}．
+また村松らは読者レビューを用いた同様の手法を，白石らはあらすじとレビューを統合した手法を検討している\cite{白石絵里奈2019概要と読者レビューに基づく漫画特徴抽出}．
+さらに，涌井らは登場人物の関係抽出を活用したエピソード推薦を行っている\cite{涌井春那2024漫画のあらすじから抽出した登場人物の関係を考慮したエピソード推薦}．
 
-そこで本章では，前章の視覚的特徴分析を踏まえ，\textbf{Conditional Similarity Networks (CSNs)}\cite{veit2017conditional} を導入し，ジャンル・年代・ターゲット（読者層）など複数の観点ごとに意味的部分空間を分離・制御可能な推薦基盤を構築する．
-CSNsは，条件ごとに埋め込み空間の一部を活性化することで，ユーザが重視したい観点（例：ジャンル，年代，読者層）に応じた推薦を柔軟に制御できる点が特徴である．
-本章では，CLIP等による画像特徴抽出とCSNsによる条件付き類似度学習を組み合わせ，多視点・多条件に対応した漫画推薦システムの実現と，推薦根拠の透明性向上を目指す．
+先行研究における漫画推薦や類似度判定の多くはジャンル，要約あるいはタグなど作品の静的な構成要素や概要に依存している．
+しかし，物語は時系列的に展開し，読者に動的な感情起伏をもたらす時系列的な体験である．
+同じ感動的という評価が付与される作品であっても，物語の序盤から一貫しているのか，悲劇的な展開の末に訪れるのかによって読者が受容する物語の構造（Story Structure）は異なる．
+このような違いを定量的に捉えユーザの嗜好に適合させるためには，物語内の感情の推移そのものを時系列データとしてモデル化する必要がある．
+そこで本研究では，物語の時間的展開に伴う感情の起伏を表す感情アーク（Emotional Arc）に着目する．
 
-本手法により，ユーザは「ジャンルが似ている作品」「同じ年代の作品」「同じ読者層向けの作品」など，目的に応じた多様な観点での推薦を受けることが可能となる．
-また，視覚情報に基づく推薦の限界や，抽象度の高い属性（例：ジャンル）に対する課題も明らかにし，次章で物語的特徴の導入へと論理的に接続する．
+\section{感情アークによる物語構造のモデル化と有効性}
+物語の感情価の時系列変化を指す感情アークは，作品構造や読者体験を捉える指標として注目されている．
+Reaganらは大規模なフィクション作品群を対象に解析し，感情軌跡が「上昇」や「下降からの上昇」等の6つの基本形状に分類できることを示した\cite{reagan2016emotional}．
+これは物語の感情構造が普遍的なパターンを持ち，数値的に類型化可能であることを示唆している．
+さらに，感情アークの形状はユーザのエンゲージメントや作品評価と相関を持つことが複数の研究で示されている．
+Chuらは映画やショート動画を対象に音声・視覚情報から感情アークを構築し，その形状がコメント数や興行収入などの視聴者の関与を高めることを明らかにした\cite{chu2017audio}．
+またÖhmanらは9,000作以上の小説を対象とした分析において，適度な複雑性や変動を持つ作品が高い評価を得る傾向にあるなど感情アークの複雑さや変動の激しさが読者評価と相関することを報告している\cite{ohman2024emotionarcs}．
 
-\vspace{-6pt}
-\begin{align}
-\mathcal{L}_T(x_i, x_j, x_l, c;\ m, \theta)
-= \ & \max\left\{ \begin{aligned}
-& 0,\ D(x_i, x_j;\ m_c) \\
-& - D(x_i, x_l;\ m_c) + h
-\end{aligned} \right\}
-\label{eq:chapter3_triplet_loss}
-\end{align}
+これらの知見は，感情アークが単なる物語の可視化手法に留まらずユーザの嗜好を反映する有効な特徴量として適用可能であることを示唆している． 
+しかしながら既存研究の多くは小説や映画などを対象としており，視覚情報と言語情報が密接に結合した漫画メディアにおいて感情アークを抽出し，推薦や類似度判定の指標として活用した事例はない． 
+本章ではLMMを用いたマルチモーダル解析により漫画作品から感情アークを抽出し，それが作品固有の物語構造を定量化する有意な特徴となり得るかを検証する．
+感情の起伏パターンがジャンル固有の様式をどの程度反映しているかを定量的に分析し，従来のジャンルタグや視覚特徴のみでは困難であった「物語展開の類似性」に基づく推薦手法の有効性について明らかにする．
+特に，設定主導型のジャンルと体験構造主導型のジャンルにおける感情構造の差異に着目し，読者の読み味に即した推薦指標としての妥当性を論じる．
+\newpage
 
+\section{実験条件}
 
-ここで$x_i$はアンカー，$x_j$はネガティブ，$x_l$はポジティブサンプル，$h$はマージンである．距離関数$D$は，マスク$m_c$を適用したユークリッド距離として次\ref{eq:chapter3_masked_distance}のように定義される：
+\subsection{データセットと前処理}
+本実験では漫画画像およびメタデータのデータセットであるManga109の全作品群を解析対象とする．
+抽出処理においては，まず各作品のアノテーションXMLファイルから物語の最小構成単位であるセリフ（textタグ）を抽出し，ページインデックスと対応付けたJSON形式の中間データを生成する．
+前処理の工程では入力データの品質を均一化するため，セリフテキストに含まれる不要な空白や改行の除去，および記号処理による正規化を実施する．
 
+\subsection{感情アノテーション}
 
-
-\vspace{-6pt}
-\begin{align}
-D(x_i, x_j;\ m_c) = \left\| f(x_i)\ m_c - f(x_j)\ m_c \right\|_2
-\label{eq:chapter3_masked_distance}
-\end{align}
-
-これにより，条件ごとの意味的部分空間において，視点別の距離最小化が可能となる．
-
-
-\section{提案法}
-
-
-\begin{figure}[h]
+\begin{figure}[t]
     \centering
-    \includegraphics[width=0.8\textwidth]{figure/chapter_3/CSMNs.eps}
-  \caption{深層学習に基づく内容ベースフィルタリング推薦}\label{fig:chapter3_deep}
+  \includegraphics[width=0.65\textwidth]{figure/chapter_3/chapter3_01.eps}
+    \caption{LMMに基づく感情推定のワークフロー}\label{fig:chapter3_emoarcflow}
 \end{figure}
 
-本研究では，CSNsの枠組みを応用し，漫画作品に対してGenre(ジャンル)，Target(対象読者層)，Age(年代)の3条件に基づく推薦システムの構築を試みる．各条件$c$に対応するマスク$m_c$を用いて，埋め込み空間を三つの意味的部分空間に分割し，条件ごとの類似性に対して適切な距離学習を行った．
-
-使用した特徴量抽出器としては，ImageNetで事前学習されたResNet-18をベースとする原論文の設定に加えて，CLIPにより事前学習されたResNet-50およびViT-B/32を採用した．各モデルでは最終層を除去し，学習可能な63次元の出力層を追加した．これは，3条件に基づくマスクの次元割り当て（21次元×3条件）を容易にするためである．また，いずれのモデルにおいても全体をファインチューニングする設定とした．
-
-
-
-\section{実験}
-
-
-\subsection{データセット}
-
- 本研究では，漫画の原稿基づく特徴量抽出のために，Manga109\cite{fujimoto2016manga109} を用いる．本データセットは学術研究向けの漫画画像データセットであり，日本のプロ漫画家による109作品を収録している．実験に先立ち，109作品を訓練・検証・テストセットとして，それぞれ70作品，15作品，24作品に分割した．分割に際しては，各セットにおけるAge(出版年代)・Target(対象読者層)・Genre(ジャンル)の3属性の出現分布が可能な限り近くなるよう配慮した．
-
- 
-\vspace{10pt}
-\textbf{データセット分割手法}
-
-本研究では，モデルの学習・検証・評価に用いる Train／Val／Test の分割において，各属性（Genre，Target，Age）のラベル分布に偏りが生じないようにすることが重要である．そのため，分割のバランスを定量的に評価する指標として，Jensen-Shannon（JS）距離を用いる．
-JS距離は，2つの確率分布の類似度を測る指標であり，分布が一致するほど0に近く，異なるほど値が大きくなる．本研究では，各分割に含まれる作品のラベル出現頻度をカウントし，正規化することで，属性ラベルの確率分布を構築する．
-
-図~\ref{fig:chapter3_js_score}に，スコア算出の処理フローを示す．各属性において，Train／Val／Test 間の分布の類似度を JS 距離により定量化する．2つの確率分布 $P$，$Q$ に対する JS 距離は，以下の式~\ref{eq:chapter3_JS}で定義される．
-
-
-\vspace{-15pt}
-\begin{equation}
-\mathrm{JS}(P \parallel Q) = \frac{1}{2} \mathrm{KL}(P \parallel M) + \frac{1}{2} \mathrm{KL}(Q \parallel M), \quad M = \frac{1}{2}(P + Q)
-\label{eq:chapter3_JS}
-\end{equation}
-
-ここで，$\mathrm{KL}(P \parallel M)$ は Kullback-Leibler 距離を表す．Age，Target，Genre の各属性に対して，Train，Val，Test の3ペア間における JS 距離を算出し次のスコア式~\ref{eq:chapter3_JS_Age} ～ \ref{eq:chapter3_JS_Genre} を定義する．
-
-\vspace{-15pt}
-\begin{align}
-\mathrm{JS}_{\text{Age}} &= \mathrm{JS}(A_{\text{train}}, A_{\text{val}}) + \mathrm{JS}(A_{\text{train}}, A_{\text{test}}) + \mathrm{JS}(A_{\text{val}}, A_{\text{test}}) \label{eq:chapter3_JS_Age} \\
-\mathrm{JS}_{\text{Target}} &= \mathrm{JS}(S_{\text{train}}, S_{\text{val}}) + \mathrm{JS}(S_{\text{train}}, S_{\text{test}}) + \mathrm{JS}(S_{\text{val}}, S_{\text{test}}) \label{eq:chapter3_JS_Target} \\
-\mathrm{JS}_{\text{Genre}} &= \mathrm{JS}(T_{\text{train}}, T_{\text{val}}) + \mathrm{JS}(T_{\text{train}}, T_{\text{test}}) + \mathrm{JS}(T_{\text{val}}, T_{\text{test}}) \label{eq:chapter3_JS_Genre}
-\end{align}
-
-これらの和を，分割の適切さを評価する総合指標 $\mathrm{Total\ Score}$ として定義する．その定義式を式~\ref{eq:chapter3_total}に示す．
-
-\begin{equation}
-\mathrm{Total\ Score} = \mathrm{JS}_{\text{Age}} + \mathrm{JS}_{\text{Target}} + \mathrm{JS}_{\text{Genre}}
-\label{eq:chapter3_total}
-\end{equation}
-
-\begin{figure}[tp]
-    \centering
-  \includegraphics[width=0.8\textwidth]{figure/chapter_3/JS01.eps}
-    \caption{Split作成のためのJS距離に基づくスコア算出}\label{fig:chapter3_js_score}
+\begin{figure}[t]
+\centering
+\begin{screen}
+\small
+\ttfamily
+あなたは感情分析APIです．提供された「漫画のページ画像」と「対応するテキスト」を分析します．\\
+画像内の表情や漫符を視覚的コンテキストとして読み取り，テキストの感情価(Valence)と覚醒度(Arousal)を1〜5の整数でスコアリングしてください．\\
+\\
+制約:\\
+1. 出力はJSONリスト形式のみ．\\
+2. 入力テキストにある [ID] を必ず出力JSONの id フィールドに含めること（紐付けのため必須）．\\
+3. JSONのキーは必ず "id", "valence", "arousal" を使用すること．\\
+   出力例: [\{"id": "0001", "valence": 5, "arousal": 4\}, ...]\\
+\\
+評価基準:\\
+- Valence: 1(Very Negative) - 3(Neutral) - 5(Very Positive)\\
+- Arousal: 1(Low/Sleep) - 3(Moderate) - 5(High/Excitement)
+\end{screen}
+\caption{LLMへの感情アノテーション指示（システムプロンプト）}
+\label{fig:system_prompt}
 \end{figure}
 
-この分割操作を異なる乱数シードで1000回実行し，$\mathrm{Total\_Score}$が最小となる分割を最終的なデータセット構成として採用した．各セットにおける属性の分布は表~\ref{tab:chapter3_age_distribution}〜\ref{tab:chapter3_genre_distribution}に示す．
+本研究では物語の感情の起伏を定量化するため，Russellが提唱した感情の円環モデル\cite{russell1980circumplex}に基づき，感情を感情価（Valence）と覚醒度（Arousal）の二次元で定義した．
+感情価は感情の快・不快の度合いを，覚醒度は感情の活性化や興奮の度合いをそれぞれ表現する指標である．
+この定義に基づき，マルチモーダル大規模言語モデル（LMM: Large Multimodal Model）を用いた感情アノテーションを実施した．
+キャラクターの表情や漫符といった視覚情報をセリフテキストと統合的に扱うことで，漫画メディア特有の文脈を考慮した高精度な感情推定が可能となる．
+具体的な処理フローを図\ref{fig:chapter3_emoarcflow}に示す．
 
-\begin{table}[htbp]
-  \centering
-  \caption{Age（年代）におけるデータ分布}\label{tab:chapter3_age_distribution}
-  \begin{tabular}{lccc}
-    \hline
-    年代 & Train (70) & Val (15) & Test (24) \\
-    \hline
-    1970's  & 4 (5.71\%)  & 1 (6.67\%)   & 2 (8.33\%)   \\
-    1980's  & 17 (24.29\%)& 3 (20.00\%)  & 4 (16.67\%)  \\
-    1990's  & 28 (40.00\%)& 6 (40.00\%)  & 11 (45.83\%) \\
-    2000's  & 20 (28.57\%)& 5 (33.33\%)  & 7 (29.17\%)  \\
-    2010's  & 1 (1.43\%)  & 0 (0.00\%)   & 0 (0.00\%)   \\
-    \hline
-  \end{tabular}
-\end{table}
+感情アークの自動構築にはマルチモーダル入力に対応し高い処理速度を有する gemini-2.5-flash API を用いた注釈システムを実装した．
+本モデルは画像とテキストの同時解釈において優れた性能を示し長大な物語を扱う上で不可欠な長文脈処理能力を備えている．
+全109作品に及ぶ膨大なページ群を解析する本研究においては推論の効率性とスループットの安定性を両立した Flash モデルの採用が最適であると判断した．
+本システムは前節で抽出したセリフテキストとそれに対応するページ画像をペアとして入力し各セリフに対する Valence および Arousal の推定値を抽出する．
 
-\begin{table}[htbp]
-  \centering
-  \caption{Target（対象読者層）におけるデータ分布}\label{tab:chapter3_target_distribution}
-  \begin{tabular}{lccc}
-    \hline
-    読者層 & Train (70) & Val (15) & Test (24) \\
-    \hline
-    boy        & 29 (41.43\%) & 5 (33.33\%) & 9 (37.50\%) \\
-    girl       & 16 (22.86\%) & 4 (26.67\%) & 5 (20.83\%) \\
-    young men  & 15 (21.43\%) & 4 (26.67\%) & 7 (29.17\%) \\
-    lady       & 10 (14.29\%) & 2 (13.33\%) & 3 (12.50\%) \\
-    \hline
-  \end{tabular}
-\end{table}
-\setlength{\tabcolsep}{4pt}  % デフォルトはたいてい6pt
-\begin{table}[htbp]
-  \centering
-  \caption{Genre（ジャンル）におけるデータ分布}\label{tab:chapter3_genre_distribution}
-  \begin{tabular}{lccc}
-    \hline
-    ジャンル & Train (70) & Val (15) & Test (24) \\
-    \hline
-    battle               & 6 (8.57\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
-    four-frame cartoons  & 3 (4.29\%)   & 1 (6.67\%)   & 1 (4.17\%)   \\
-    love romance         & 10 (14.29\%) & 1 (6.67\%)   & 2 (8.33\%)   \\
-    romantic comedy      & 9 (12.86\%)  & 1 (6.67\%)   & 3 (12.50\%)  \\
-    science fiction      & 8 (11.43\%)  & 3 (20.00\%)  & 3 (12.50\%)  \\
-    fantasy              & 10 (14.29\%) & 1 (6.67\%)   & 1 (4.17\%)   \\
-    humor                & 10 (14.29\%) & 4 (26.67\%)  & 1 (4.17\%)   \\
-    animal               & 2 (2.86\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
-    historical drama     & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
-    suspense             & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
-    horror               & 2 (2.86\%)   & 0 (0.00\%)   & 0 (0.00\%)   \\
-    sports               & 4 (5.71\%)   & 1 (6.67\%)   & 5 (20.83\%)  \\
-    \hline
-  \end{tabular}
-\end{table}
-\setlength{\tabcolsep}{6pt}  % 他の表に影響が出ないように戻す
+解析の際，単一ページではなく連続する数ページを単一のコンテキストバッチとして一括入力する設計を採用した．
+これによりキャラクターの表情や漫符といった局所情報のみならずストーリーの前後関係やシーンの推移という文脈をモデルに考慮させている．
+使用したシステムプロンプトを図\ref{fig:system_prompt}に示す．
+モデルに対して漫画の視覚情報とセリフを解釈するよう指示しRussellの円環モデルに基づくアノテーターとしての役割を定義した．
+評価尺度については1から5までの5段階整数値を明示し解釈の揺らぎを抑制するとともに出力形式には構造化されたJSONスキーマを強制した．
 
-年代（Age）および対象読者層（Target）は，各セット間で大きな偏りがなく，バランスの取れた分割となっている．一方，ジャンル（Genre）はカテゴリ数および作品数の制約から一部に偏りが見られ，\texttt{humor}や\texttt{sports}の偏在，\texttt{horror}の欠如が確認される．
-なお，Trainセットには主要なジャンルが網羅されており，学習に必要な多様性はおおむね確保されている．以上より，実用上十分に妥当な分割と評価できる．
-\subsection{トリプレットの作成}
+\subsection{感情アークの平滑化と正規化}
+これは，物語構造の大域的な傾向を抽出するために感情値をページ単位で平均化する先行研究の手法に倣ったものである\cite{reagan2016emotional, ohman2024emotionarcs}．
+セリフが存在しない欠損ページについては，前後ページのデータから線形補間を行うことで時系列データとしての連続性を確保した．
+得られた時系列データに対し，局所的な変動やアノテーションのばらつきを抑制するため，ウィンドウサイズ5ページの中心化移動平均フィルタによる平滑化を適用した．
 
-各 Split に対して、可能な限り多くの「作品トリプレット」$(w^{(a)}, w^{(f)}, w^{(c)})$を生成する．ここで $w^{(a)}$ はアンカー作品，$w^{(f)}$ は Far（遠い）作品，$w^{(c)}$ は Close（近い）作品を意味する．
-
-ある Split $S$ 内の各作品 $w_i \in S$ をアンカー $w^{(a)}$ とし，そのラベル情報に基づいて，カテゴリ $c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}$ ごとに，同一 Split 内の他の作品 $w_j \in S \setminus \{w_i\}$ を以下の基準で分類する：
-
-- $w_j$ が $w_i$ と異なるラベルを持つ場合：Far 候補
-- $w_j$ が $w_i$ と同じラベルを持つ場合：Close 候補
-
-アンカー $w_i$ に対してカテゴリ $c$ における Far 候補数を $N^{(S)}_i(c,\mathrm{Far})$，Close 候補数を $N^{(S)}_i(c,\mathrm{Close})$ とすると，カテゴリ $c$ に基づいて構成可能なトリプレット数 $N^{(S)}_i(c,\mathrm{trip})$ は，以下の式~\ref{eq:chapter3_triplet_each}で定義される．
-
-\begin{equation}
-N^{(S)}_i(c,\mathrm{trip}) = N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
-\label{eq:chapter3_triplet_each}
-\end{equation}
-
-Split $S$ 全体でカテゴリ $c$ に基づいて構成されるトリプレットの総数は以下の式~\ref{eq:chapter3_triplet_category}で定義される．
-
-\begin{align}
-N^{(S)}(c,\mathrm{trip}) 
-&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{trip}) \notag \\
-&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
-\label{eq:chapter3_triplet_category}
-\end{align}
-
-さらに，全カテゴリにおける Split $S$ の総トリプレット数は，以下の式~\ref{eq:chapter3_triplet_total}ようにカテゴリ $c$ と作品 $w_i$ の両方に渡って合計することで定義される．
-
-\begin{equation}
-N^{(S)}_{\mathrm{trip}} = \sum_{c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}} \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
-\label{eq:chapter3_triplet_total}
-\end{equation}
-
-
-実際に得られた作品トリプレット数を表~\ref{tab:chapter3_triplet_counts}に示す．
-
-\begin{table}[htbp]
-\centering
-\caption{各Splitにおけるカテゴリ別作品トリプレット数}\label{tab:chapter3_triplet_counts}
-\begin{tabular}{lccc}
-\hline
-カテゴリ & Train & Val & Test \\
-\hline
-Age    & 65,960  & 542   & 2,428 \\
-Target & 63,202  & 490   & 2,300 \\
-Genre  & 28,254  & 204   & 852   \\
-\hline
-合計   & 157,416 & 1,236 & 5,580 \\
-\hline
-\end{tabular}
-\end{table}
-
-
-構成されたトリプレットはシャッフルされ、任意の指定数$N_{\mathrm{trip}}$（例：500）ずつカテゴリごとにサンプリングされる。これにより、各Splitにおいて最大で$3 \times N_{\mathrm{trip}}$個の多様なカテゴリに基づくトリプレットが得られる。
-
-次に、各作品トリプレット$(w^{(a)}, w^{(p)}, w^{(n)})$に対して、それぞれの作品から複数のページ画像を用いた「ページトリプレット」を構成する。各作品に含まれるページ数をそれぞれ$N_a$（アンカー），$N_p$（Positive），$N_n$（Negative）としたとき，1つの作品トリプレットから生成される最大のページトリプレット数は，
-
-
-\vspace{-15pt}
-\begin{equation}
-N_{\mathrm{page}} = N_a \times N_p \times N_n
-\label{eq:chapter3_page_triplet}
-\end{equation}
-
-である。これらのページトリプレットは，トリプレットロスによる学習に用いられる。
-
-
-\subsection{訓練詳細}
-
-本研究では，3種類の特徴量抽出モデルを用いてCSNsの訓練を行った．
-1つ目はImageNetで事前学習されたResNet-18であり，元論文のZapposデータセットに対する構成と同様である．
-2つ目および3つ目は，CLIPにより事前学習されたResNet-50（RN50）およびVision Transformer（ViT-B/32）である．
-いずれのモデルにおいても，出力層を除去し，学習可能な重みを持つ63次元の埋め込み層を新たに追加した．
-全層をファインチューニング可能な状態で訓練を行った．
-
-訓練にはADAM~\cite{kingma2017adammethodstochasticoptimization} オプティマイザを用い，学習率は$\alpha = 5 \times 10^{-8}$，$\beta_1 = 0.1$，$\beta_2 = 0.001$とした．
-各ミニバッチは8個のトリプレットから構成され，各条件に対して等しい割合でサンプリングを行った．
-すべてのモデルは5エポックにわたって訓練し，バリデーションセットで最高性能を示したスナップショットをテスト時に用いた．
-
-\subsubsection{条件付きページトリプレットの作成}
-
-条件付き作品トリプレット $(w^{(a)}, w^{(n)}, w^{(p)}, c)$ は作品単位での三つ組である．これをもとに，個々の作品に含まれる原稿ページ画像を用いた条件付きページトリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ の作成手法について述べる．ここで，$x_{(a)}$ はアンカー（Anchor）ページ，$x_{(p)}$ は正例（Positive）ページ，$x_{(n)}$ は負例（Negative）ページを表し，それぞれ対応する作品 $w^{(a)}, w^{(p)}, w^{(n)}$ に属するページ画像からランダムに選定される．Anchor，Positive，Negativeに対し選択するページ数を(A:N:P)と表す．
-
-
-\begin{table}[t]
-    \centering
-    \caption{学習用（Train）に使用したページトリプレット構成}
-    \label{tab:train_triplet}
-    \begin{tabular}{ccc}
-    \hline
-    \# of Triplets/c & A:N:P & Total\\
-    \hline
-    5k   & (1:1:1) & 15k \\
-    12.5k  & (1:1:1) & 37.5k \\
-    25k  & (1:1:1) & 75k \\
-    \hline
-    \end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{検証用（Validation）に使用したページトリプレット構成}
-\label{tab:val_triplet}
-\begin{tabular}{cccc}
-\hline
-\# of Triplets/c & Val/c & A:N:P & Total\\
-\hline
-5k   & 100   & (5:1:1) & 0.5k \\
-12.5k  & 150   & (5:2:1) & 1.5k \\
-25k  & 200   & (5:3:1) & 3k \\
-\hline
-\end{tabular}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{評価用（Test）に使用したページトリプレット構成}
-\label{tab:test_triplet}
-\begin{tabular}{ccc}
-\hline
-\# of Triplets/c & A:N:P & Total\\
-\hline
- 800   & (3:2:1) & 4.8k \\
-\hline
-\end{tabular}
-\end{table}
-
-
-学習・検証・評価における条件ごとのトリプレットの構成と総数を表\ref{tab:train_triplet}から\ref{tab:test_triplet}に示す．
-学習（Train）は表\ref{tab:chapter3_triplet_counts}に示したトリプレット集合から条件$c \in \{\text{Age, Target, Genre}\}$ ごとに $N_{\mathrm{trip}}$（5000，12500，25000）件をランダムにサンプリングした選択するページ数(A:N:P)は1枚ずつとした．
-検証（Validation）においては，Train時のトリプレット数に対し約10\%のページトリプレットを確保することを目安とした．
-ただし表\ref{tab:chapter3_triplet_counts}に示される通り条件ごとのValidation用作品トリプレット数には上限があるため，最も少ないGenre条件（200件）に基づきAgeおよびTargetからも最大200件ずつを選定した．
-この制約の下で，Anchor，Positive，Negativeに対し選択するページ数(A:N:P)を調整した．
-評価（Test）に関しても同様に，Genre条件における上限を基準とし，各条件から均等に800件の作品トリプレットを選出した．
-Testにおけるページトリプレット数は，学習時の$N_{\mathrm{trip}}$に依存せず一定とし，汎化性能を比較可能な状態で評価を行えるようにした．
-
+また，作品ごとに異なる総ページ数が後続の距離計算に与える影響を排除するため，物語の開始から終了までを 0 から 1 の範囲へと変換する時間軸の正規化を実施した．
+具体的には，線形補間を用いて全作品を一律で 200 点の固定長データへとリサンプリングすることで，物語の進行度に応じた感情変化を均一な密度で記述した．
+なお，感情の絶対的強度やジャンル間の特性を保持するため，値域の標準化（スケーリング）は行わず，原スコアのスケールを維持した状態で解析に用いることとした．
 
 \subsection{評価指標}
 
-\subsubsection{トリプレット正解率}
+\subsubsection{手動アノテーションとの比較による抽出精度の評価}
+抽出された感情アークの精度を検証するため，一部の作品に対し手動で付与した感情スコアを正解データ（Ground Truth）としLLMが出力したアークとの時間軸上での類似性を定量的に算出する．
+単なる相関係数のみならず物語の転換点やクライマックスにおける時間的な整合性を評価することでモデルが人間同様に漫画特有の文脈や非言語情報を考慮したアノテーションを行えているか評価する．
 
-提案法の評価のため埋め込み空間上でのトリプレット正解率（Accuracy）を算出した．
-評価用の条件付き原稿トリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ に対し次式 (\ref{eq:triplet_distance_test}) が $0$ 以上となる割合を算出した．
-チャンスレートは 50\% である．
-\begin{align}
-D_{\mathrm{test}}(x_i, x_j, x_l, c; m) &= D(x_i, x_j; m_c) - D(x_i, x_l; m_c)  \label{eq:triplet_distance_test} 
-\end{align}
+\subsubsection{動的時間伸縮法を用いたジャンル構造の定量化と有意性評価}
+本節では，抽出された感情アークが物語構造を反映する特徴量として有効であるかを検証するため，動的時間伸縮法を用いた距離解析の手法を述べる．
+距離尺度には，Valence および Arousal の両次元における変化を等価に評価可能であり，かつ急激な感情変化という外れ値に対して頑健な性質を持つ L1 ノルムを採用する．
+評価指標として，同一ジャンル内の作品ペア間における平均距離である IntraMean と，当該ジャンルと他ジャンルの作品ペア間における平均距離である CrossMean，および両者の比率を算出する．
+さらに，IntraMean と CrossMean の間に統計的な有意差が存在するかを確認するため，非パラメトリック検定であるマン・ホイットニーの U 検定を実施し p 値を算出する．
+これにより，特定のジャンル内における物語構造の類似性を定量的に評価する．
 
-\subsubsection{平均適合率}
-
-以降の評価は正解率が最も高かったCLIP-RN50モデルに限定して行う．
-提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し評価を実施した．
-Testに含まれる約2400枚の画像をアンカー $q$ とし，属性条件 $c$ の空間上でTop-1000の最近傍検索を行った結果とラベルの一致率を算出した．
-提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し平均適合率Average Precision（AP）を用いた評価を実施した．
-これは，アンカー $q$ に対する検索結果の上位 $k$ 件における正解率を示す指標であり，特に情報検索の文脈において広く用いられている．
-
-評価指標には，アンカー $q$ に対する平均適合率Average Precision（AP）を用い，式（\ref{eq:ap}），（\ref{eq:precision}）に従って定義される．
-属性条件 $c$ における一致アイテムが上位に存在するほど，$\mathrm{AP}^{(c)}(q)$ は1に近づく．
-全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均することで，各属性に対するmean Average Precision（mAP）を算出し，各埋め込み空間を評価した．
-
-\begin{align}
-\mathrm{AP}^{(c)}(q) &= \frac{1}{R} \sum_{k=1}^{K} P(k) \cdot \mathrm{rel}^{(c)}(k) \label{eq:ap} \\
-P(k) &= \frac{1}{k} \sum_{i=1}^{k} \mathrm{rel}^{(c)}(i) \label{eq:precision}
-\end{align}
-ここで$K$ は検索上限（1000），$R$ は正解数，$\mathrm{rel}^{(c)}(k)$ は検索結果の上位 $k$ 番目がアンカーと属性条件 $c$ において一致すれば1，それ以外は0を返す．これをもとに全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均しmean Average Precision（mAP）を得る．これは各条件付き空間における意味的一貫性の強さを示す．
+有意差が認められたジャンルについては，ジャンル内作品の感情アーク平均の可視化を通じ物語の共通構造に関する考察を行う．
+以上の解析により，各ジャンルにおける感情アークの類似性が偶然によるものではなく，ジャンル固有の様式美や構成上の定石に起因するものであるかを判定する．
 
 
-\subsubsection{トリプレット数の違いによる正解率の変化}
+\subsubsection{クラスタリングによる物語構造の類型化検証}
+感情アークの類似度のみに基づき，教師なし学習を用いた作品群の類型化を試みる．
+手法には，距離行列を直接入力可能であり，かつクラスタの重心として実在する作品であるメドイドを選出できる $k$-medoids 法と，階層的な構造を可視化できる Ward 法を併用する．
+クラスタ数 $k$ の決定にあたっては，既存のジャンル数に基づいた設定に加え，エルボー法による客観的な評価を導入することで，物語構造の様式美がどの程度の粒度で存在するかを考察する．
+本解析を通じて，前節の検定で有意差が認められたジャンルの作品群が同一のクラスタに集約されるかを確認し，各クラスタが共有する感情アークの起伏特性を明らかにする．
+これにより，物語の展開パターンに基づいた新しい作品分類の可能性を検証，評価する．
 
-\begin{table}[t]
+\subsubsection{検索精度評価指標による類似作品推薦の有効性検証} 
+構築した推薦基盤の実用性を評価するため，Mean Average Precision (mAP) を用いた検索精度の検証を行う． 
+具体的には，データセット内の各作品をクエリ（Anchor）とし，算出されたDTW距離に基づき類似作品のランキングを生成する． 
+このランキングにおいて，クエリと同一ジャンルに属する作品が上位に含まれる割合を評価指標とし，mAP@5, mAP@10, および mAP@All を算出する． 
+既存研究における視覚特徴量のみを用いた検索精度との比較を行うことで，物語の感情起伏という非言語的な特徴量が，ユーザーの「読み味」に即した推薦においてどの程度の優位性を有するかを定量的に明らかにする． 
+特に，特定のジャンル（SIG7）における精度の推移を分析することで，物語構造が推薦精度に与える影響を多角的に考察する．
+
+\newpage
+
+\section{実験結果}
+
+\subsection{手動アノテーションとの比較による抽出精度の評価}
+提案手法による感情抽出の妥当性検証のため，4作品（『ラブひな』『エヴリデイおさかなちゃん』『犯罪交渉人 峰岸英太郎』『やまとの羽根』）を選出し，筆者が独自に付与した感情スコアを正解データ（Ground Truth）とした．
+以降の記述では LoveHina，Osakana，Minegishi，Yamato の略記を用いる．
+
+\subsubsection{感情アークの時系列追従性}
+
+\begin{figure}[t]
   \centering
-  \caption{トリプレット数別の各モデルのTotal Accuracy（\%）}
-  \begin{tabular}{c||c|c|c} \hline
-    \# of Triplets & ResNet18 & CLIP-RN50 & CLIP-ViT \\ \hline\hline
-    5k    & 52.94    & 56.17     & 51.40     \\ \hline
-    12.5k   & 54.21    & 57.48     & 52.43     \\ \hline
-    25k   & 54.52    & \textbf{60.31}     & 53.28     \\ \hline
-  \end{tabular}
-  \label{tab:cmsn_total_masked}
+  % 上段：Valence
+  \begin{subfigure}{\linewidth}
+    \centering
+    \includegraphics[width=0.86\linewidth]{figure/chapter_3/LoveHina_v.eps}
+    \caption{Valence（感情価）の比較}
+    \label{fig:lovehina_v}
+  \end{subfigure}
+  
+  \vspace{1em} % 上下の図の間に少し余白を入れる
+
+  % 下段：Arousal
+  \begin{subfigure}{\linewidth}
+    \centering
+    \includegraphics[width=0.86\linewidth]{figure/chapter_3/LoveHina_a.eps}
+    \caption{Arousal（覚醒度）の比較}
+    \label{fig:lovehina_a}
+  \end{subfigure}
+
+  \caption{『ラブひな』における感情アークの比較（(a) Valence，(b) Arousal）}
+  \label{fig:lovehina_combined}
+\end{figure}
+
+まず，抽出された感情アークが正解データに対しどの程度追従できているかを視覚的に確認する． 
+代表例として図\ref{fig:lovehina_combined}に『ラブひな』における Valence および Arousal の推移を示す． 
+本図においてのみ窓幅7の単純移動平均（MA7）を適用し，時系列正規化処理は行っていない．
+図より，特に Valence において人間と LLM の波形が極めて類似した起伏を描いていることがわかる．
+物語の「快・不快」の切り替わりタイミングが時間軸上で同期しており，LLM がマンガの文脈を正しく理解し，感情の推移を捉えられていることが確認できる． 
+一方，Arousal については，波形の形状こそ類似しているものの，LLM の出力が全体的に人間を下回るオフセットが生じていることが観察される．
+
+\subsubsection{スコア分布の特性と系統的バイアス}
+
+\begin{figure}[t]
+  \centering
+  % --- 1行目: Valence (感情価) ---
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/LoveHina_v_st.eps}
+    \caption{LoveHina (V)}
+    \label{fig:scatter_lovehina_v}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Everyday_v.eps}
+    \caption{Osakana (V)}
+    \label{fig:scatter_osakana_v}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Hanzai_v.eps}
+    \caption{Minegishi (V)}
+    \label{fig:scatter_minegishi_v}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Yamato_v.eps}
+    \caption{Yamato (V)}
+    \label{fig:scatter_yamato_v}
+  \end{subfigure}
+
+  \vspace{1.5em} % 上下行の間のスペース
+
+  % --- 2行目: Arousal (覚醒度) ---
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/LoveHina_a_st.eps}
+    \caption{LoveHina (A)}
+    \label{fig:scatter_lovehina_a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Everyday_a.eps}
+    \caption{Osakana (A)}
+    \label{fig:scatter_osakana_a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Hanzai_a.eps}
+    \caption{Minegishi (A)}
+    \label{fig:scatter_minegishi_a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.24\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figure/chapter_3/scatter/Yamato_a.eps}
+    \caption{Yamato (A)}
+    \label{fig:scatter_yamato_a}
+  \end{subfigure}
+
+  \caption{選出した4作品における人間とLLMのスコア分布比較（散布図）．}
+  \label{fig:all_scatter_grid}
+\end{figure}
+
+次に，4作品のスコアの一致および分布特性を分析するため，全プロットの分布を図\ref{fig:all_scatter_grid}の散布図として可視化した．
+図において上段の Valence では全作品でプロットが対角線周辺に集積しており，高い一致度を示している．
+これに対し下段の Arousal ではプロットが対角線よりも右下の領域に偏って分布している．
+これは，Arousalの値について人間が高く，LLMが低く判定する傾向を示している．
+
+この分布の特性はマンガ特有の視覚的演出と LLM の解釈の差異を反映していると考えられる．
+集中線や漫符といった視覚的な強調表現を直感的に受容する人間に対し，LLM は物語の文脈や論理的整合性を重視して冷静に判定を下す傾向がある．
+その結果，人間が高い興奮度を付与する派手な演出シーンにおいても，LLM のスコアは中程度に留まり，図のような一貫した分布の偏りが生じていると推察される．
+一方でValence においてはプロットが対角線周辺に概ね収まっており，人間と LLM の間に大きな判断基準の乖離は見られない．
+こうした絶対値の傾向に差異は認められるものの，図\ref{fig:lovehina_combined} で確認されたような感情アークの形状の一致を妨げるものではない．
+LLM が物語の感情的な転換点を正確に捉えていることは，散布図における各作品の集積傾向からも示唆される．
+これらの観察から，抽出された感情アークは適切な補正を前提とすることで，物語の読み味を評価する特徴量として十分に機能すると考えられる．
+
+\newpage
+
+\subsubsection{統計指標による定量的な精度評価}
+
+\begin{table}[htbp]
+\centering
+\caption{人間とLLMによる感情スコアの一致度評価サマリー}
+\label{tab:human_llm_comp}
+\begin{tabular}{l|l|cccc}
+\hline
+感情指標 & 統計指標 & LoveHina & Osakana & Minegishi & Yamato \\ \hline \hline
+Valence  & Pearson & \textbf{0.73} & \textbf{0.74} & 0.38 & 0.54 \\
+         & DTW Norm         & 0.16 & 0.16 & 0.26 & 0.21 \\
+         & Bias             & 0.21 & 0.25 & 0.17 & 0.17 \\ \hline
+Arousal  & Pearson & 0.48 & 0.51 & 0.31 & 0.61 \\
+         & DTW Norm         & 0.24 & 0.21 & 0.27 & 0.20 \\
+         & Bias             & -0.84 & -0.99 & -1.27 & -1.09 \\ \hline
+\end{tabular}
 \end{table}
 
-表\ref{tab:cmsn_total_masked}に，トリプレット数を変化させた場合における各モデルのTotal Accuracyの比較結果を示す．
-表から，トリプレット数の増加に伴い正解率が向上する傾向が確認できる．
-特にCLIP-RN50では25k件のトリプレットを用いた際に60.31\%のTotal Accuracyを記録し，最も高い性能を示した．一方ResNet18およびCLIP-ViTにおける性能向上は緩やかであった．
+以上の視覚的観察を客観化するため，選出した4作品の統計指標を算出した．
+本解析では，点ごとの一致度と感情推移（波形）の2観点から精度を検証した．
+点ごとの指標には平均誤差である Bias を用い，モデルの判定傾向を評価した．
+波形の指標には，移動平均適用後の相関係数である Pearson Smooth と，時間軸のズレを許容する動的時間伸縮法を用いた DTW Norm を算出した．
+なお，DTW Norm は $Z$-score 正規化により Bias の影響を排除し，感情パターンの類似性を純粋に評価している．
 
-CLIP-RN50は多様な事前学習データに基づき，視覚特徴の表現力が高く，条件$c$に応じた類似度の識別に有効であったと考えられる．一方で正解率は最大でも約60\%にとどまり，ImageNetベースのCSNs元論文の結果（約90\%）と比べて低く，漫画画像の視覚情報のみを用いた類似度学習には限界があることが示唆される．
+これらの指標を算出した結果を表\ref{tab:human_llm_comp}に示す．数値は前述の視覚的考察と整合しており，Valence では日常系作品を中心に 0.7 以上の強い相関を確認できた．
+また，Arousal においては Bias が約 -1.0 と絶対値の大きな乖離を示しているが，Z-score 正規化を適用した DTW Norm が 0.20 前後という良好な値に留まっている．
+これは，LLM による感情抽出において絶対値の補正は必要であるものの，物語の盛り上がりのタイミングや感情の変化パターン自体は人間と同様の感性で抽出できていることを裏付けており，推薦システムの特徴量として十分な実用性を有していると言える．
 
-\subsubsection{条件別のトリプレット正解率}
+\subsection{DTW距離に基づく感情アークのジャンル別特性評価}
 
-\begin{table}[t]
-  \centering
-  \caption{25k件学習時の各モデルの条件別正解率（\%）}
-  \begin{tabular}{c||c|c|c|c} \hline
-    Model  & Age & Target & Genre & Total \\ \hline\hline
-    ResNet18   & 51.71 & 62.04 & 49.84 & 54.52 \\ \hline
-    CLIP-RN50   & \textbf{58.02} & \textbf{66.57} & \textbf{56.04} & \textbf{60.31} \\ \hline
-    CLIP-ViT    & 51.07 & 58.25 & 50.44 & 53.28 \\ \hline
-  \end{tabular}
-  \label{tab:condition_accuracy_masked}
+\subsubsection{統計的有意差検証}
+
+\begin{table}[htbp]
+\centering
+\caption{L1距離に基づくジャンル別DTW解析結果（VA二次元）}
+\label{tab:dtw_l1_results}
+\begin{small}
+\setlength{\tabcolsep}{5pt} % 列幅を微調整
+\begin{tabular}{lccccc} % 6列（l + c×5）に修正
+\hline
+ジャンル名 & $n_{intra}$ & IntraMean & CrossMean & Intra/Cross & $p$-value \\ \hline \hline
+四コマ漫画 & 10 & 63.47 & 136.22 & 0.466 & \textbf{1.01 $\times$ 10$^{-7}$} \\
+サスペンス & 10 & 101.82 & 139.06 & 0.732 & \textbf{7.63 $\times$ 10$^{-5}$} \\
+バトル     & 36 & 109.42 & 145.44 & 0.752 & \textbf{1.62 $\times$ 10$^{-7}$} \\
+ホラー     & 1  & 110.93 & 140.70 & 0.788 & 0.181 \\
+ギャグ     & 105 & 106.06 & 122.04 & 0.869 & \textbf{1.73 $\times$ 10$^{-8}$} \\
+恋愛       & 78 & 114.16 & 131.17 & 0.870 & \textbf{4.90 $\times$ 10$^{-5}$} \\
+ラブコメ   & 78 & 108.06 & 121.62 & 0.888 & \textbf{4.18 $\times$ 10$^{-5}$} \\
+スポーツ   & 45 & 133.95 & 147.16 & 0.910 & \textbf{0.0342} \\
+時代物     & 15 & 117.97 & 126.69 & 0.931 & 0.164 \\
+ファンタジー & 66 & 122.36 & 126.80 & 0.965 & 0.180 \\
+SF         & 91 & 126.84 & 129.96 & 0.976 & 0.349 \\
+動物       & 10 & 142.13 & 145.50 & 0.977 & 0.690 \\ \hline
+\end{tabular}
+\end{small}
 \end{table}
 
-続いて各モデルの異なる条件（年齢層（Age），対象読者（Target），ジャンル（Genre））に対する分類性能を比較した．表\ref{tab:condition_accuracy_masked}に，学習に25k件のトリプレットを用いた場合の，各モデルにおける（Total Accuracy）および条件別正解率（\%）を示す．CLIP-RN50は全条件において他モデルより高い性能を示し，Target条件では66.57\%と最も高かった．これは，読者層に関わる構図や描線といった視覚的特徴を，視覚と言語の事前学習を通じて適切に捉えた結果と考えられる．
+本節では感情アークが同一ジャンルの作品群において共通の性質を持つか検証する．
+まず同一ジャンルの作品ペアの感情アークにおける DTW 平均距離である IntraMean，他ジャンルのペアにおける平均距離である CrossMean を算出した．
+特定のジャンルが類似した構造を有する場合，IntraMean は CrossMean と比較して有意に小さい値をとることが期待される．
+定量的に評価するため，IntraMean と CrossMean の比率を算出し，非パラメトリック検定であるマン・ホイットニーの U 検定を用いて統計的な有意性の判定を行った．
 
-一方，Genre条件では50\%前後にとどまり，ジャンルのような抽象度の高い属性は画像特徴のみでは捉えにくいことが分かる．また1作品に対して1つのジャンルラベルしかないため，複数ジャンルの要素を含む作品に対して正確な学習が困難であった可能性もある．Age条件では，CLIP-RN50が58.02\%と最も高かった一方，ResNet18・CLIP-ViTは51\%前後にとどまった．この差異から，CLIP-RN50が登場人物の描写や構図など，年代的傾向に関連する視覚要素を他モデルよりも効果的に学習していたと考えられる．
+\newpage
+
+解析の結果得られた各ジャンルにおける距離分布および統計的有意性の算出結果を表\ref{tab:dtw_l1_results}に示す．
+表中の $n_{intra}$ はそのジャンル内の作品ペア数を示す．
+ギャグ，恋愛，ラブコメ，バトル，四コマ漫画，サスペンスの各ジャンルで有意差が確認され，特に四コマ漫画は約 0.47 の比率であり全ジャンル中で最も強固な感情構造の定石が存在することを示唆している．
+これは，短周期で感情起伏を繰り返す四コマ漫画特有の構造が，感情アークに正しく抽出されていることを裏付ける．
+また，バトルやサスペンスにおいて有意差が認められたことは，これらのジャンルが緊張と緩和のサイクルといった物語の動的な起伏構造によって定義されていることを支持している．
+
+一方でSF，ファンタジー，時代物，動物のジャンルでは有意差が認められず，IntraMean は CrossMean と近似した分布を示した．
+これらのカテゴリーは物語の動的な構造よりも，舞台設定といった静的な要素によって定義される傾向が強く，共通の型としての感情アークは形成されにくいと考えられる．
+補足的に実施したアブレーション解析の結果，評価指標の構成によらず有意な傾向が維持される手法の頑健性が確認された．
+この結果は，提案手法が計算アルゴリズムの詳細に依存せず，マンガ作品の構造的特徴を安定して抽出可能であることを示している．
+本解析で得られた知見は，従来のジャンルタグに頼らず，読者が知覚する読み味の類似性に基づいた推薦システムを実現するための重要な定量的根拠となる．
+
+\newpage
+
+\subsubsection{有意差ジャンルの感情アーク可視化}
+
+\begin{figure}[t]
+    \centering
+  \includegraphics[width=0.95\textwidth]{figure/chapter_3/all_genres_arcs.eps}
+    \caption{ジャンル別感情アーク平均（VA二次元）}
+    \label{fig:chapter3_all_genres_arcs}
+\end{figure}
 
 
-\subsubsection{マスク有無別の正解率}
+同一ジャンル作品に共通した構造を確認するため，全12ジャンルの平均感情アークを図\ref{fig:chapter3_all_genres_arcs}に示す．
+サスペンスは終盤にかけてValenceが低下しArousalが上昇しており，緊張感が最大化される構造が抽出された．
+バトルにおいては全期間でArousalが高水準を維持し，戦闘描写が続く作風が反映されている．
+四コマ漫画は双方が中立領域で起伏が少なく，作品全体で一定のトーンを維持する定型性が確認できる．
+対照的に下段のSFやファンタジーでは平均波形が平坦に収束しており，特定の感情パターンに依存しない多様な展開を示唆している．
+この視覚的差異は動的な物語構造で定義されるジャンルと，舞台設定等の静的な要素で定義されるジャンルの性質の違いを浮き彫りにした．
+以上の観察から感情アークは物語構造に基づく分類の有効な特徴量になると言える．
 
+
+\subsection{クラスタリングによる物語構造の類型化検証}
+
+\subsubsection{ジャンル純度による定量的評価}
+
+\begin{table}[htbp]
+\centering
+\caption{データセット制限によるクラスタリング精度の推移}
+\label{tab:cluster_purity}
+\begin{tabular}{llccc}
+\hline
+手法 & 指標 & ALL & SIG7 & SIG5 \\ \hline \hline
+Ward      & クラスタ数 $k$ & 5      & 5      & 4      \\
+          & 純度 (Purity)  & 0.3028 & \textbf{0.5000} & \textbf{0.5333} \\ \hline
+k-medoids & クラスタ数 $k$ & 3      & 6      & 5      \\
+          & 純度 (Purity)  & 0.2477 & 0.4429 & 0.4667 \\ \hline
+\end{tabular}
+\end{table}
+
+本節では$k$-medoids 法と，階層的な構造を可視化できる Ward法を用い，感情アークの類似度のみに基づいた作品群の類型化を試みる．
+解析にあたっては，全12ジャンルを含む集合ALLに加え，DTW距離において統計的な有意性が認められた有意ジャンル群Significant genresを定義した．
+有意差が認められた7ジャンルをSIG7とし，さらにその中からペア数が36件以上ある5ジャンルをSIG5と呼称する．
+これら各セットに対する解析の結果，得られたクラスタ純度Purityを表\ref{tab:cluster_purity}に示す．
+
+ALLと比較してSIG7およびSIG5に限定した解析では，純度が約0.3から0.5以上へと明確に向上する傾向が確認された．
+これは本手法で抽出された感情アークが，舞台背景といった静的な属性ではなく読者が体験する物語の展開構造を的確に捉えている証左である．
+全ジャンルを対象とした可視化結果によれば，SFやファンタジーといったジャンルは特定のクラスタに収束せず空間上に広く分散した．
+これは設定主導型ジャンルにおいて，感情アークが示す物語構成が極めて多様であることを視覚的に証明している．
+
+一方で有意差の認められたジャンル群では特有の凝集性が確認された．
+特にスポーツは独立したクラスタを確立しやすく，SIG7におけるWard法では純度1.0を記録するなど物語展開の強い独自性が示された．
+またk-medoids法の結果からは，バトルとサスペンスが高い比率で同一クラスタに集約される傾向が見られた．
+これらは高水準のArousalと激しい感情変動を伴う物語構造の同型性すなわちStructural Isomorphismを有すると考えられる．
+さらに四コマ漫画と恋愛が同一のクラスタに同居する事例は，短いスパンでの感情変動といったテンポ感の共通性が抽出された結果と推察される．
+
+
+\subsubsection{再現率を用いた物語構造の定型性分析}
 
 \begin{table}[t]
 \centering
-\caption{25k件学習時のマスク有無別Total Accuracy（\%）}
-\begin{tabular}{c||c|c|c} \hline
-Mask & RN18 & CLIP-RN50 & CLIP-ViT\\ \hline\hline
-w/o  & 55.39 &  \textbf{60.19} & 54.02  \\ \hline
-w    & 54.52 &  \textbf{60.31} & 53.28  \\ \hline
+\caption{データセット制限にともなうジャンル別再現率の推移}
+\label{tab:cluster_recall}
+\begin{small}
+\begin{tabular}{lccc}
+\hline
+ジャンル名 & ALL & SIG7 & SIG5 \\ \hline \hline
+\textit{SIG5 構成ジャンル} \\
+ギャグ & 0.8000 & 0.7333 & 0.8000 \\
+バトル & 0.5556 & 0.5556 & \textbf{0.7778} \\
+恋愛 & 0.5385 & \textbf{0.7692} & 0.6154 \\
+ラブコメ & 0.5385 & 0.3077 & 0.4615 \\
+スポーツ & 0.6000 & 0.5000 & 0.5000 \\ \hline
+\textit{SIG7 追加ジャンル} \\
+四コマ漫画 & \textbf{1.0000} & \textbf{1.0000} & - \\
+サスペンス & 0.6000 & 0.6000 & - \\ \hline
+\textit{その他（ALLのみ）} \\
+ホラー & 1.0000 & - & - \\
+ファンタジー & 0.5833 & - & - \\
+動物 & 0.4000 & - & - \\
+SF & 0.3571 & - & - \\
+時代物 & 0.3333 & - & - \\ \hline
 \end{tabular}
-\label{tab:total_acc_mask_comparison}
+\end{small}
 \end{table}
 
-本節では，マスクの有無における差について検討する．
-表\ref{tab:total_acc_mask_comparison}に各モデルに対し25k件のトリプレットで学習した際の，マスクあり（w）／なし（w/o）のTotal Accuracy（\%）を示す．
-CLIP-RN50では，マスクありの条件においてわずかに正解率が向上したが，ResNet18およびCLIP-ViTではいずれも精度が低下した．
-この結果は，漫画画像においてジャンル，対象読者層，年代条件間の視覚的差異が曖昧であること，マスクの次元数に制約があること，および抽象的な条件と視覚特徴との対応関係が弱いことなどに起因すると考えられる．
+各ジャンルの作品が最も多く含まれるクラスタに，当該ジャンルの全作品がどの程度集約されているかを算出した結果すなわち再現率を表\ref{tab:cluster_recall}に示す．
+特に四コマ漫画は全ての解析条件において再現率1.0を維持しており，物語のリズムが他ジャンルと比較して極めて特殊かつ強固に定型化されている．
+またSIG5においてバトルの再現率が0.78まで向上しており，ノイズの排除によって本来の物語構造の類似性がより鮮明に顕在化したと解釈できる．
+本解析を通じて，感情構造そのものが共通している作品群を既存のジャンルタグとは異なる軸で特定できることが実証された．
+これは「特定の読み味」を好むユーザーに対し，ジャンルの枠組みを超えて物語の型が類似した作品を提示する推薦アルゴリズムの妥当性を強く裏付けている．
 
-\subsubsection{平均適合率による評価}
+\newpage
 
-\begin{table}[t]
-  \centering
-  \caption{属性ごとの検索に対するmean Average Precision（mAP）}
-  \label{tab:retrieval_map}
-  \begin{tabular}{ccc} \hline
-    Age & Target & Genre \\ \hline
-    0.3660   & 0.3370        & 0.1652       \\ \hline
-  \end{tabular}
-\end{table}
-
-CLIP-RN50モデルを対象に，Test約2400枚の画像をアンカー $q$ とし条件 $c$ の空間上でTop-1000の最近傍探索を行い評価した．
-表\ref{tab:retrieval_map}に，各属性におけるのmAPを示す．
-全体として大きな差が見られず，マスク条件による性能差も限定的であった．
-情報検索においてmAPが0.5以上であれば比較的高い性能であると評価されるが，本実験では最大でも0.3874にとどまっており十分とは言えなかった．
-特にGenre属性は他属性に比べmAPが一貫して低く，視覚的特徴だけではジャンルを識別することが難しいことが示唆される．
-
-\section{実際に近い位置にある原稿の例}
-
-本節では，ある原稿ページをアンカーとしたときに，埋め込み空間上で近い位置にあるページ例を示す．以下では2つのアンカー例について，それぞれTop-1〜Top-3の近傍ページを併せて提示する．
+\subsubsection{感情アークが類似した作品の定性的考察}
 
 \begin{figure}[t]
-  \centering
-  % 1段目
-  \begin{subfigure}{0.48\textwidth}
     \centering
-    \setlength{\fboxsep}{0pt}%
-    \fcolorbox{black}{white}{\includegraphics[height=0.28\textheight]{figure/chapter_3/pages/1.eps}}
-    \subcaption{Anchor}\label{fig:chapter3_near_ex1_anchor}
-  \end{subfigure}\hfill
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/2.eps}
-    \subcaption{Top-1}\label{fig:chapter3_near_ex1_top1}
-  \end{subfigure}
-
-  \vspace{4pt}
-
-  % 2段目
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/3.eps}
-    \subcaption{Top-2}\label{fig:chapter3_near_ex1_top2}
-  \end{subfigure}\hfill
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/4.eps}
-    \subcaption{Top-3}\label{fig:chapter3_near_ex1_top3}
-  \end{subfigure}
-
-  \caption{アンカー原稿と近い位置にあるページ例（例1）}\label{fig:chapter3_near_examples_1}
+    \includegraphics[width=0.8\textwidth]{figure/chapter_3/pairs/004_LoveHina_vol14__MagicStarGakuin.eps}
+    \caption{感情アークの比較：\texttt{LoveHina\_vol14}と \texttt{MagicStarGakuin}}
+    \label{fig:chapter3_pair_lovehina}
 \end{figure}
 
 \begin{figure}[t]
-  \centering
-  % 1段目
-  \begin{subfigure}{0.48\textwidth}
     \centering
-    \setlength{\fboxsep}{0pt}%
-    \fcolorbox{black}{white}{\includegraphics[height=0.28\textheight]{figure/chapter_3/pages/5.eps}}
-    \subcaption{Anchor}\label{fig:chapter3_near_ex2_anchor}
-  \end{subfigure}\hfill
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/6.eps}
-    \subcaption{Top-1}\label{fig:chapter3_near_ex2_top1}
-  \end{subfigure}
-
-  \vspace{4pt}
-
-  % 2段目
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/7.eps}
-    \subcaption{Top-2}\label{fig:chapter3_near_ex2_top2}
-  \end{subfigure}\hfill
-  \begin{subfigure}{0.48\textwidth}
-    \centering
-    \includegraphics[height=0.28\textheight]{figure/chapter_3/pages/8.eps}
-    \subcaption{Top-3}\label{fig:chapter3_near_ex2_top3}
-  \end{subfigure}
-
-  \caption{アンカー原稿と近い位置にあるページ例（例2）}\label{fig:chapter3_near_examples_2}
+    \includegraphics[width=0.8\textwidth]{figure/chapter_3/pairs/005_HanzaiKousyouninMinegishiEitarou__UchuKigekiM774.eps}
+    \caption{感情アークの比較：\texttt{犯罪交渉人峰岸英太郎}と \texttt{宇宙喜劇M774}}
+    \label{fig:chapter3_pair_minegishi}
 \end{figure}
 
-これらの例から，提案法が構築した条件付き埋め込み空間における最近傍の傾向として，以下が観察された．
+本項では異なるジャンルに属しながらDTW距離が近く，高い類似度を示した作品ペアを対象に定性的分析を行う．これにより，提案手法が既存のジャンル概念を超過し，物語のテンポや情動的質感を捕捉可能か検証する．
+図 \ref{fig:chapter3_pair_lovehina} に示す『ラブひな』と『マジックスター学院』は，ジャンルは異なるものの情動変化の激しさにおいて共通する．
+ValenceとArousalの双方が高い頻度で上下を繰り返す波形は，活劇やギャグが間断なく展開される物語のテンポを定量的に反映した結果といえる．
+特に『ラブひな』完結巻の大団円に向けた感情の推移と，ハイテンションな魔法ファンタジーである『マジックスター学院』の展開は同期しており，読者が体験する情動変化の密度が一致している．
 
-\begin{itemize}
-  \item[\checkmark] 類似と判定された原稿の多くは，\textbf{コマ割り構造や画像の密度感}（パネル数・縦横比・余白やノド・吹き出しの量など）の一致に準拠して近傍化される．
-  \item[\checkmark] \textbf{図形的に類似したページ}が上位に集まりやすく，\textbf{画風（線のタッチ・トーン・描線の細さ等）の近さ}は十分に捉えきれていない．図\ref{fig:chapter3_near_examples_1}および図\ref{fig:chapter3_near_examples_2}では，作品が異なってもアンカーと似たレイアウト統計を持つページがTop-$k$に選ばれている．
-  \item[\checkmark] 図\ref{fig:chapter3_near_examples_2}(b) のように，\textbf{回転方向などの幾何的差異}が残る例も見られ，前処理やデータ拡張の影響が部分的に残っている．
-\end{itemize}
+\newpage
 
-これらの所見は，定量評価における結果（表\ref{tab:retrieval_map} の各属性のmAPが0.5未満，特に\textit{Genre}で低い）とも整合的である．すなわち，本実験の特徴表現はレイアウトや密度といった\textbf{構図統計}には敏感である一方，作画上の\textbf{画風的差異}を十分には弁別できていない．
+図 \ref{fig:chapter3_pair_minegishi} は，サスペンス作品である『犯罪交渉人 峰岸英太郎』と，SF作品である『宇宙喜劇M774』の比較である．
+両作品はジャンルこそ異なるが，共通して沈鬱な情動的質感を保持している．
+Valenceが全編を通じて $2.0$ から $3.0$ の低域で推移する特徴は，サスペンス特有の息詰まる緊張感と，不条理SFが内包するドライで不穏な空気感が一致した結果である．
+特に『宇宙喜劇M774』は，標題に「喜劇」を冠しながらも，その実態はシニカルかつ救いのない不条理劇であり，大規模言語モデルが標題の語彙に惑わされず文脈から物語の重厚な内容を正当に評価できている点は特筆に値する．
+Arousalを維持したままValenceが停滞する波形は，明確なカタルシスによる解放よりも，不条理な結末がもたらす重苦しい余韻や「割り切れなさ」を伴う読後感を特徴づける物語構造を示している．
 
-このギャップを縮め，画風とレイアウトの両面で頑健な近傍を得るために，次のような改善方針が有効と考える：
+以上の考察から，感情アークによる類似度算出は，視覚的特徴のみでは捕捉困難な質感やテンポといったメタ情報の統合を可能にする．
+これはユーザを既存のカテゴリから解放し，心理状態や物語展開の好みに応じたセレンディピティの高い推薦を実現する基盤として有効である．
 
-\begin{enumerate}
-  \item \textbf{レイアウトと画風の分離表現}：パネル検出に基づく記述子（パネル数・面積比・ガター分布など）を別枝で学習し，画風特徴と多タスクで統合する（CSNsのマスクを「Layout/Style」等に拡張）．
-  \item \textbf{画風重視の前処理と学習}：xDoG/二値化など線画強調の前処理，スタイル距離（例：Gram行列）に基づく補助損失，および「レイアウトは近いが画風が異なる」\textit{ハードネガティブ}のマイニングを導入する．
-  \item \textbf{幾何正規化と拡張}：回転・反転の正規化，あるいは対応するデータ拡張を強化して幾何不変な特徴を学習させる．
-\end{enumerate}
+\subsection{Mean Average Precision による検索精度の評価}
 
-以上より，\textbf{視覚的特徴のみに準拠したページレベルの推薦には一定の限界}があり，画風の抽出を強化する学習設計とともに，次章で扱う物語的・感情的側面の補完が必要である．
+感情アークを用いた推薦基盤の実用性を評価するため，Mean Average Precision すなわち mAP を用いた検索精度の検証結果を表\ref{tab:map_results}に示す．
+本解析ではデータセット内の各作品をクエリとし，算出された DTW 距離に基づき生成された類似作品ランキングの妥当性を評価した．
+\begin{table}[htbp]
+\centering
+\caption{データセット制限にともなう検索精度 mAP の推移}
+\label{tab:map_results}
+\begin{small}
+\begin{tabular}{lcccc}
+\hline
+対象セット & 作品数 & mAP@All & mAP@10 & mAP@5 \\ \hline \hline
+ALL  & 109 &  0.2410 & 0.1349 & 0.1511 \\
+SIG7 & 70  &  \textbf{0.3788} & \textbf{0.2352} & \textbf{0.2616} \\
+SIG5 & 60  & 0.3637 & 0.1960 & 0.2449 \\ \hline
+\end{tabular}
+\end{small}
+\end{table}
+表\ref{tab:map_results}によれば，統計的な有意差が認められたジャンルに限定した SIG7 において全指標で最高の精度を記録した．
+ALL と比較して SIG7 では mAP@All が約 0.13 ポイント向上しており，物語構造が明確なジャンル群において推薦の適合性が顕著に高まることが示された．
 
-%-------------------------------
+\newpage
+
+特に既存の画像類似度ネットワークを用いた検索精度との比較において，本手法の優位性は顕著である．
+先行研究において画像特徴量のみを用いた場合のジャンル検索精度 0.1652 に対し，本手法は全ジャンル対象の ALL においても 0.2410 と上回る精度を達成した．
+さらに SIG7 では 2 倍以上の精度である 0.3788 を記録しており，絵柄や描画スタイルといった視覚情報以上に，感情アークが捉える展開構造がジャンルの同一性を強く規定していると言える．
+
+また全ての対象セットにおいて mAP@10 よりも mAP@5 の値が高い点は，ランキングの最上位に同一ジャンルの作品が集中しやすい特性を表している．
+これによりユーザーが最初に入手する推薦リストの質が担保されていることを意味する．
+非言語的な特徴量である感情アークは，物語の様式美を重視するジャンルにおいて読み味の類似した作品を提示する極めて有効な指標になると結論付けられる．
+
 \section{まとめ}
-
-本章では，前章で得られた視覚的特徴分析の結果を踏まえ，Conditional Similarity Networks（CSNs）を用いた多視点・多条件推薦の枠組みを提案し，漫画原稿画像のみからジャンル・年代・読者層など複数観点に基づく推薦の実現可能性を検証した．
-その結果，CLIP-RN50による特徴抽出とCSNsの組み合わせは一定の推薦性能を示したが，抽象度の高い属性（特にジャンル）に関しては視覚情報のみでは十分に弁別できない限界も明らかとなった．
-また，条件ごとの推薦制御・説明性向上の有効性も示された．
-
-このように，\textbf{視覚的特徴に基づく推薦は，作品の画風や構成の類似性を捉える上で有効}である一方，物語内容や読者体験といった意味的・感情的側面の推薦には限界がある．
-そこで，次章では視覚的アプローチを補完するものとして，\textbf{物語の感情的展開（感情アーク）}に着目し，読者体験や物語構造を反映した新たな推薦手法の提案へと論を進める．
+本章の分析を通じて，感情アークは作品の「中身」としての物語構造を定量化する強力な指標であることが明らかとなった．
+今後の展望として，内容ベース推薦システムにおいて，世界観を定義するタグ情報と，感情体験を定義するアーク情報を相補的に活用する枠組みが考えられる．
+構造主導型の作品に対してはアークの類似性を重視し，設定主導型の作品に対してはタグの類似性を重視する動的な重み付けを行うことで，読者の嗜好に多角的に適合するネットワークの構築が可能となる．
+本研究で確立した感情アーク抽出および評価手法は，漫画という視覚メディアの読後体験を工学的に扱うための重要な基盤を提供するものである．

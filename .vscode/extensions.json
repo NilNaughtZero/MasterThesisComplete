@@ -1,0 +1,9 @@
+{
+    "recommendations": [
+        "James-Yu.latex-workshop"
+    ],
+    "unwantedRecommendations": [
+        "latex-lsp.latex-language-server",
+        "careteditor.latex-utilities"
+    ]
+}

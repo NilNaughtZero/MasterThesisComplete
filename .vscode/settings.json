@@ -1,37 +1,9 @@
 {
-    // LaTeX Workshop 関連設定
-    // 自動ビルドは外部のlatexmk監視タスクに委譲（重複ビルド回避）
-    "latex-workshop.latex.autoBuild.run": "never",
-    "latex-workshop.view.pdf.viewer": "tab",
-    "latex-workshop.latex.outDir": "./out",
-    "latex-workshop.synctex.afterBuild.enabled": true,
-    // 自動ビルドのデバッグ用設定
-    "latex-workshop.message.log.show": true,
-    "latex-workshop.message.information.show": true,
-    // macOSでのファイル監視を安定化
-    "latex-workshop.latex.watch.usePolling": true,
-    // ルートファイル検出を強化（サブファイル保存でもビルド）
-    "latex-workshop.latex.rootFile.useSubFile": true,
-    // VS Codeグローバルのファイル監視除外
-    // PDF自動リロードの取りこぼし回避のため、out配下は監視対象に戻す
-    "files.watcherExclude": {
-        "**/.git/**": true
-    },
-    "latex-workshop.latex.autoBuild.interval": 1000,
-    // PDF は VS Code 内蔵の LaTeX Workshop ビューアで開く
-    "workbench.editorAssociations": {
-        "*.pdf": "latex-workshop-pdf-hook"
-    },
-    // 既定のレシピを先頭に固定し、誤って LuaLaTeX/pdflatex が走らないようにする
-    "latex-workshop.latex.recipe.default": "first",
+    "latex-workshop.latex.recipe.default": "latexmk (Japanese)",
     "latex-workshop.latex.recipes": [
         {
             "name": "latexmk (Japanese)",
             "tools": ["latexmk"]
-        },
-        {
-            "name": "platex + bibtex + dvipdfmx",
-            "tools": ["platex", "pbibtex", "platex", "platex", "dvipdfmx"]
         }
     ],
     "latex-workshop.latex.tools": [
@@ -45,78 +17,26 @@
                 "-outdir=out",
                 "%DOC%"
             ],
-            "env": {
-                "PATH": "/usr/local/Cellar/ghostscript/10.05.1/bin:$PATH"
-            }
-        },
-        {
-            "name": "platex",
-            "command": "platex",
-            "args": [
-                "-interaction=nonstopmode",
-                "-kanji=utf8",
-                "-output-directory=out",
-                "%DOC%"
-            ]
-        },
-        {
-            "name": "pbibtex",
-            "command": "pbibtex",
-            "args": [
-                "-kanji=utf8",
-                "out/%DOCFILE%"
-            ]
-        },
-        {
-            "name": "dvipdfmx",
-            "command": "dvipdfmx",
-            "args": [
-                "-v",
-                "-o",
-                "out/%DOCFILE%.pdf",
-                "out/%DOCFILE%.dvi"
-            ],
-            "env": {
-                "PATH": "/usr/local/Cellar/ghostscript/10.05.1/bin:$PATH"
-            }
+            "env": {}
         }
     ],
-    // PDFタブの配置と見やすさ
-    "latex-workshop.view.pdf.tab.editorGroup": "right",
-    "latex-workshop.view.pdf.zoom": "page-width",
-    // 大きめPDFの書き換え検知を安定化（自動リロードの取りこぼし防止）
-    "latex-workshop.latex.watch.pdf.delay": 400,
-    "latex-workshop.latex.clean.fileTypes": [
-        "*.aux",
-        "*.bbl",
-        "*.blg",
-        "*.idx",
-        "*.ind",
-        "*.lof",
-        "*.lot",
-        "*.out",
-        "*.toc",
-        "*.acn",
-        "*.acr",
-        "*.alg",
-        "*.glg",
-        "*.glo",
-        "*.gls",
-        "*.ist",
-        "*.fls",
-        "*.log",
-        "*.fdb_latexmk",
-        "*.nav",
-        "*.snm",
-        "*.vrb",
-        "*.dvi",
-        "*.synctex.gz"
-    ],
-    // エラー・警告表示を無効化して邪魔なポップアップを防ぐ
-    "latex-workshop.message.error.show": false,
+    "latex-workshop.latex.outDir": "./out",
+    "latex-workshop.latex.autoBuild.run": "never",
+
+    // サイレントモード: ポップアップや問題パネルを抑止してノイズを減らす
+    "latex-workshop.message.log.show": false,
+    "latex-workshop.message.information.show": false,
     "latex-workshop.message.warning.show": false,
-    "latex-workshop.intellisense.package.enabled": true,
-    // ビルド時のリンティングを無効化
+    "latex-workshop.message.error.show": false,
+
+    // Lint/Diagnostics を無効化（Problems パネルへの多数エントリを防止）
     "latex-workshop.linting.chktex.enabled": false,
-    "latex-workshop.linting.lacheck.enabled": false
-}
+    "latex-workshop.linting.lacheck.enabled": false,
+    "latex-workshop.diagnostics.enabled": false,
+
+    "latex-workshop.view.pdf.viewer": "tab",
+
+    // Enable experimental file watcher so saves are reliably detected by external watchers (latexmk)
+    "files.useExperimentalFileWatcher": true
+}</content>
+<parameter name="filePath">/Users/takahashirei/Documents/大学関係/Ito-Nose/M2/修士論文/本審査/論文/修士論文/.vscode/settings.json

@@ -1,4 +1,38 @@
 # LaTeX build artifacts
+out/
+*.aux
+*.bbl
+*.blg
+*.log
+*.toc
+*.dvi
+*.xdv
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.lof
+*.lot
+*.ilg
+*.ind
+*.idx
+*.out
+*.nav
+*.snm
+*.vrb
+
+# macOS
+.DS_Store
+
+# Editor/temporary files
+*~
+
+# Python cache (for imgprocessor)
+__pycache__/
+*.pyc
+
+# imgprocessor outputs
+imgprocessor/out/
+# LaTeX build artifacts
 *.aux
 *.bbl
 *.bcf

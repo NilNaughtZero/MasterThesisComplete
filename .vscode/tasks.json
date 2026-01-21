@@ -19,5 +19,24 @@
 			},
 			"group": "build"
 		}
+		,
+		{
+			"label": "Generate compat PDF (Ghostscript)",
+			"type": "shell",
+			"command": "bash",
+			"args": [
+				"scripts/pdf_compat.sh",
+				"out/main.pdf",
+				"out/main_compat.pdf"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}"
+			},
+			"problemMatcher": [],
+			"presentation": {
+				"reveal": "always",
+				"panel": "dedicated"
+			}
+		}
 	]
 }

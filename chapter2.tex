@@ -1,44 +1,89 @@
 % !TEX root = main.tex
-\chapter{視覚的特徴抽出に向けた検討}\label{chap:chapter2_2}
+\chapter{漫画原稿画像に基づく多視点類似度学習}
+\label{chap:chapter2_2}
 
 \section{はじめに}
 
-漫画は多層的な要素が複合する視覚メディアであり，多様な要素が読者の印象や作品ジャンルを形成している．
-近年の画像表現モデルは自然画像を中心に学習されており，線画的構造やトーンパターンといった非自然画像特有の特徴を必ずしも適切に捉えられない．
+\subsection{画像特徴に基づく内容ベース推薦}
+近年では深層学習技術を用いた画像・視覚情報を活用した内容ベース推薦が発展している．
+図\ref{fig:deep_overview}に深層学習に基づく推薦手法の外観を示す．
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/chapter_1/deeprec.eps}
+    \caption{深層距離に基づく内容ベース推薦の概念図}
+    \label{fig:deep_overview}
+\end{figure}
+深層学習に基づく内容ベースフィルタリングでは，深層距離学習（Deep Metric Learning）を応用したものが一般的である．
+深層距離学習は，ニューラルネットワークを用いて特徴空間上の類似性を学習し，アイテム間の関係性を効果的に捉える技術である．
+この技術により，特定のアイテムと高い類似性を持つアイテムを効率的に推薦することが可能となる．
 
-本章では画像認識分野で高い性能を示す既存の学習済みモデル（VGG-16，ResNet，Vision Transformer）を用い漫画原稿画像から視覚的特徴を抽出し，どのような情報が捉えられるかを検討する．
-原稿をコマ単位で分割せずページ全体を一枚の画像として入力することで，画風や構成，線の密度といったマクロ的な特徴を把握できるかを明らかにする．
+
+漫画推薦においては畳み込みニューラルネットワーク（CNN）\cite{lecun1998gradient}やVGG-16\cite{simonyan2014very}，Vision Transformer（ViT）\cite{dosovitskiy2020image}等の深層学習モデルにより，表紙画像やキャラクター画像から高次特徴を抽出し推薦に活用する手法が多数提案されている\cite{cnn2016, 玉木一真表紙画像とストーリーの類似性に基づく漫画推薦手法, 白石誠2022セレンディピティ誘発のための表紙を活用したコミック推薦システムの提案}．
+また，服装やキャラクターの印象，表紙デザインなど多様な視覚的要素を推薦に組み込む研究も進んでいる\cite{渡邉聡2020印象にもとづくコミック検索に向けた服領域自動抽出と印象推定に関する検討, vie2017using}．
+既存の画像ベース推薦は，主に表紙画像や静的ビジュアル特徴に依存しており，漫画原稿データ（ページ・コマ・レイアウト・視覚的物語展開）の深い理解は十分でない．
+また，視覚情報とテキスト・物語情報の統合的活用や，物語的・感情的要素の推薦への反映が課題となっている\cite{liu2024multimodal_recsys}．
+本研究では，漫画原稿そのものを入力として深層距離学習・条件付き類似度学習などSOTA技術を統合し，漫画推薦の新たな枠組みを構築する．
+
+\newpage
+
 漫画原稿は，コマや吹き出しなど複雑なレイアウトを持ち，ページ全体の構図やトーン処理，コマ密度など多様な視覚要素が作品の印象形成に寄与している．
 そのため，コマ単位での解析では捉えきれない，作品固有のマクロ構造やスタイルを把握するために，ページ全体を入力とするアプローチを採用する．
 この方法により，ページ全体の線の密度やトーン分布，構図の特徴といった，作品の視覚的特徴を包括的に捉えることが期待される．
+しかし，漫画推薦においては「ジャンル」「年代」「読者層」など多様な観点が重要であり，単一の埋め込み空間で全ての類似性を同時に表現することは困難である．
+また，推薦理由の説明性やユーザによる制御性も求められる．
 
-それぞれのモデルが漫画原稿ページからどのような特徴を抽出できるかを検証するため，各モデルの中間層や特徴ベクトルを抽出し，作品間の類似性や特徴の傾向を分析する．
-この検討は，得られた視覚特徴を基に多面的な推薦モデルを構築するための基盤研究として位置づけられる．
-これにより，漫画推薦における画像特徴の有効性を評価し，後続の類似度学習や推薦手法の設計に資する知見を提供する．
+そこで本章では，\textbf{Conditional Similarity Networks (CSNs)}\cite{veit2017conditional} を導入し，ジャンル・年代・ターゲット（読者層）など複数の観点ごとに意味的部分空間を分離・制御可能な推薦基盤を構築する．
+CSNsは，条件ごとに埋め込み空間の一部を活性化することで，ユーザが重視したい観点（例：ジャンル，年代，読者層）に応じた推薦を柔軟に制御できる点が特徴である．
+本章では，CLIP等による画像特徴抽出とCSNsによる条件付き類似度学習を組み合わせ，多視点・多条件に対応した漫画推薦システムの実現と，推薦根拠の透明性向上を目指す．
+本手法により，ユーザは「ジャンルが似ている作品」「同じ年代の作品」「同じ読者層向けの作品」など，目的に応じた多様な観点での推薦を受けることが可能となる．
+また，視覚情報に基づく推薦の限界や，抽象度の高い属性（例：ジャンル）に対する課題も明らかにし，次章で物語的特徴の導入へと論理的に接続する．
 
-\section{既存画像認識モデルの選定と位置づけ}
-
+\begin{comment}
+  ここで，既存モデル適用の課題を踏まえ，近年は非自然画像へのドメイン適応研究が進展しており，弱教師あり学習や平坦解正則化（Mean Teacher，Sharpness-Aware Minimization 等）の組み合わせが有効であることが報告されている．ま
+た，Manga109 の拡張アノテーションを活用したセグメンテーション研究など，漫画固有構造を捉えるための教師情報の整備が進みつつある．
+これらの動向は，漫画を対象とした特徴抽出が単なる画像認識問題にとどまらず，ドメイン固有の表現学習を必要とすることを示唆している．
 本章では漫画原稿における画像的・意味的特徴の両面を考慮するため，複数の代表的モデル群を選定した．具体的には，畳み込みネットワークに基づくCNN系モデル，自己注意機構を用いたVision Transformer系モデル，および画像と言語を共同学習した視覚言語統合モデルを比較対象とする．これらは近年の画像表現学習における主要な流れを代表しており，それぞれが異なるスケール・文脈の情報抽出に強みを持つ．
 
 CNN系モデルとしては，VGG-16やInternImageを念頭に置く．VGG-16は層構造が単純で視覚的パターンの抽出過程を比較的把握しやすく，従来研究で多く用いられてきた基準モデルである．一方，InternImageは大規模な畳み込み演算を効率的に展開する設計により，線画やトーンといった局所的パターンへの表現力が高いことが期待される．
 Vision Transformer (ViT) 系モデルは，画像をパッチに分割し，それらの関係を自己注意により統合することで，全体構造やページレイアウトのような大域的関係性を捉える能力を持つ．
 さらに，CLIP に代表される視覚と言語の統合モデルは，大量の自然画像とテキストキャプションのペアを通じて意味的類似性に基づく表現を学習しており，潜在的な意味表現の抽出可能性も検討の対象とする．
 
-\section{実験設計の概要}
 
-実験では Manga109 データセット\cite{fujimoto2016manga109}を用い，各作品の原稿ページ画像をモデルに入力して埋め込みベクトルを取得し，それらの分布を解析する．まず，各作品のページ特徴を高次元空間上にマッピングし，同一作品内の距離分布と作品間の距離分布を比較することで，モデルが作品固有の特徴をどの程度識別できるかを定量化する．また，t-SNE による可視化を行い，視覚的・物語的に類似した作品同士が近傍に配置されるかを観察する．
-さらに，ページ単位だけでなく，フレーム注釈に基づくコマ単位の特徴抽出も行い，粒度の違いが表現に及ぼす影響を検討する．これにより，ページレベルの表現が画風や構成を捉えているのか，あるいはコマレベルの局所的情報が優位なのかを分析する．
+\end{comment}
 
-\section{既存学習済みモデルによる原稿画像の特徴抽出}
+\section{条件付き漫画画像類似度ネットワーク}
 
-本節では，漫画原稿ページ画像から特徴ベクトルを抽出するために用いる既存の学習済みモデルと，実験に用いるデータセットについて述べる．
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/chapter_3/CSMNs.eps}
+  \caption{CSNsに基づく条件付き画像類似度ネットワーク}\label{fig:chapter3_deep}
+\end{figure}
+本稿では制御性・透明性の高い漫画推薦への応用を目的として図\ref{fig:chapter3_deep}に示すConditional Similarity Networks（CSNs）\cite{veit2017conditional}を用いた条件付き画像類似度ネットワークを提案する．
+CSNsはデータ間の類似性をジャンルなどの条件ごとに分離された特徴空間上で学習する．
+入力画像 $x$ に対して画像認識モデルに基づく特徴抽出器 $g(x)$ により高次元の特徴ベクトルを得，条件 $c$ に対応するマスクベクトル $m_c$ を特徴ベクトル $g(x)$ にアダマール積として適用することで，条件ごとの類似性を反映した埋め込み表現 $z_c = m_c \odot g(x)$ を得る．
+これにより，どの基準に基づいているかが明確となり，推薦理由の透明性が向上する．
+また条件により変化する類似関係を独立した空間で表現することにより，多様な関係性を柔軟に表現できるという点で，性能の向上が期待される．
+\begin{align}
+D_{\mathrm{tri}}(x_i, x_j, x_l, c; m) &= D(x_i, x_j; m_c) - D(x_i, x_l; m_c) + h \label{eq:triplet_distance} \\
+D(x_i, x_j; m_c) &= \left\| g(x_i) \odot m_c - g(x_j) \odot m_c \right\|_2 \label{eq:masked_distance}
+\end{align}
+ここで，$x_i$ は Anchor，$x_l$ は正例（Positive），$x_j$ は負例（Negative），$c$ は条件，$m$ は条件に対応するマスクベクトルを行方向に並べたマスク行列であり，$m_c$ はそのうち条件 $c$ に対応するマスクベクトルである．
+$D(x_i, x_j; m_c)$ は，マスク $m_c$ を適用した特徴ベクトル間のユークリッド距離を表す．
+$h$ はマージンであり，Anchor と正例の距離が負例よりも少なくとも $h$だけ小さくなるようにモデルに制約を課す．
+この距離差に基づき，トリプレット損失 $\mathcal{L}_T$ はヒンジ損失として式 (\ref{eq:triplet_loss}) のように定義される．
+\begin{align}
+\mathcal{L}_T(x_i, x_j, x_l, c; m) = \max\left\{0,\ D_{\mathrm{tri}}(x_i, x_j, x_l, c; m)\right\}
+\label{eq:triplet_loss}
+\end{align}
+このようにして，マスク $m_c$ および特徴抽出器 $g(x)$ をトリプレット損失によって学習し，条件ごとの意味的部分空間において視点別の距離最小化を実現する．
 
-\subsection{データセット}
-
-本研究では，東京大学大学院情報理工学系研究科電子情報学専攻 相澤・山崎・松井研究室により作成された学術研究向け漫画画像データセット Manga109 \cite{fujimoto2016manga109} を用いる．本データセットは，日本のプロ漫画家による109作品の原稿画像を収録しており，すべての作品の全ページ画像を対象に特徴量を抽出する．
 
 \subsection{特徴量抽出に用いる既存モデル}
 
+\paragraph{ResNet18}
+
+ResNet18は，残差学習（Residual Learning）を導入した18層のCNNであり \cite{he2016deep}，比較的小規模なパラメータ数で高い認識精度を実現するモデルである．本研究では，CSNs \cite{veit2017conditional} の元論文において特徴抽出のバックボーンとして採用されている実績を踏まえ，これをベースラインとして用いる．
+具体的にはImageNet事前学習済みモデルを使用し，Global Average Pooling層の出力（512次元）を特徴ベクトルとする．
 \paragraph{VGG-16}
 
 VGG-16は，ILSVRC 2014において高い性能を示した畳み込みニューラルネットワーク（CNN）である \cite{simonyan2014very}．ImageNetデータセットで事前学習されており，自然画像の汎用的特徴抽出器として広く利用されている．本研究では，先行研究\cite{白石誠2022セレンディピティ誘発のための表紙を活用したコミック推薦システムの提案}に準じて最終層を削除し，FC2層の出力（4096次元）を特徴ベクトルとして用いる．これにより，特定の分類タスクに依存しない一般的な画像特徴を取得可能である．
@@ -47,286 +92,505 @@ VGG-16は，ILSVRC 2014において高い性能を示した畳み込みニュー
 
 CLIP (Contrastive Language-Image Pretraining) はOpenAIにより提案された画像と言語のマルチモーダル事前学習モデルであり，大規模なインターネット画像データを用いて学習されている \cite{radford2021learning}．CLIPはドメインに依存しない汎用的な画像特徴抽出が可能である．本研究では，CLIPのViT-B/32およびResNet50（RN50）モデルを用い，ViT-B/32は512次元，RN50は1024次元の特徴ベクトルを抽出する．
 
-\section{漫画原稿画像に基づく特徴量の分析}
 
-\subsection{次元削減による可視化}
 
-抽出した高次元特徴ベクトルは直接可視化できないため，t-SNEを用いて2次元空間に次元削減を行い，作品ごとの特徴分布を観察する．また，類似度の高い特徴ベクトル群がどのような視覚的・構造的特徴を共有するかを考察する．
 
-\subsection{潜在空間上の類似度に基づく類似作品の分析}
+\section{実験条件}
 
-各モデルで抽出した特徴ベクトルを用い，作品ごとの特徴ベクトルの平均を作品ベクトルと定義する．指定作品と他作品の作品ベクトル間のユークリッド距離およびコサイン類似度に基づき，類似度の高い作品を特定する．モデル間で推薦結果を比較することで，特徴抽出の違いが推薦結果に与える影響を明らかにする．
 
-\subsection{階層クラスタリング}
+\subsection{データセット}
 
-次元削減による可視化は相対的な類似度の概観を得る手法であるが，モデルが漫画原稿のどの側面を捉えているかを直接的に理解するには不十分である．そこで，平均連結法，重心法，ウォード法の3種類の階層クラスタリング手法を適用し，各モデルの特徴抽出傾向を詳細に分析する．これらの手法はクラスタの統合基準が異なり，特徴空間の構造を多角的に評価可能である．
+本研究では漫画の原稿基づく特徴量抽出のために，Manga109\cite{fujimoto2016manga109} を用いた．
+本データセットは学術研究向けの漫画画像データセットであり，日本のプロ漫画家による109作品を収録している．
+実験に先立ち，109作品を訓練・検証・テストセットとして，それぞれ70作品，15作品，24作品に分割した．
+分割に際しては，各セットにおけるAge(出版年代)・Target(対象読者層)・Genre(ジャンル)の3属性の出現分布が可能な限り近くなるよう配慮した．
 
-\begin{figure}[ht]
+具体的には，分割のバランスを定量的に評価する指標としてJensen-Shannon（JS）距離を用いる．
+JS距離は，2つの確率分布の類似度を測る指標であり，分布が一致するほど0に近く，異なるほど値が大きくなる．本研究では，各分割に含まれる作品のラベル出現頻度をカウントし，正規化することで，属性ラベルの確率分布を構築する．
+図~\ref{fig:chapter3_js_score}に，スコア算出の処理フローを示す．各属性において，Train／Val／Test 間の分布の類似度を JS 距離により定量化する．2つの確率分布 $P$，$Q$ に対する JS 距離は，以下の式~\ref{eq:chapter3_JS}で定義される．
+
+
+\vspace{-15pt}
+\begin{equation}
+\mathrm{JS}(P \parallel Q) = \frac{1}{2} \mathrm{KL}(P \parallel M) + \frac{1}{2} \mathrm{KL}(Q \parallel M), \quad M = \frac{1}{2}(P + Q)
+\label{eq:chapter3_JS}
+\end{equation}
+
+ここで，$\mathrm{KL}(P \parallel M)$ は Kullback-Leibler 距離を表す．Age，Target，Genre の各属性に対して，Train，Val，Test の3ペア間における JS 距離を算出し次のスコア式~\ref{eq:chapter3_JS_Age} ～ \ref{eq:chapter3_JS_Genre} を定義する．
+
+\vspace{-15pt}
+\begin{align}
+\mathrm{JS}_{\text{Age}} &= \mathrm{JS}(A_{\text{train}}, A_{\text{val}}) + \mathrm{JS}(A_{\text{train}}, A_{\text{test}}) + \mathrm{JS}(A_{\text{val}}, A_{\text{test}}) \label{eq:chapter3_JS_Age} \\
+\mathrm{JS}_{\text{Target}} &= \mathrm{JS}(S_{\text{train}}, S_{\text{val}}) + \mathrm{JS}(S_{\text{train}}, S_{\text{test}}) + \mathrm{JS}(S_{\text{val}}, S_{\text{test}}) \label{eq:chapter3_JS_Target} \\
+\mathrm{JS}_{\text{Genre}} &= \mathrm{JS}(T_{\text{train}}, T_{\text{val}}) + \mathrm{JS}(T_{\text{train}}, T_{\text{test}}) + \mathrm{JS}(T_{\text{val}}, T_{\text{test}}) \label{eq:chapter3_JS_Genre}
+\end{align}
+
+これらの和を，分割の適切さを評価する総合指標 $\mathrm{Total\ Score}$ として定義する．その定義式を式~\ref{eq:chapter3_total}に示す．
+
+\begin{equation}
+\mathrm{Total\ Score} = \mathrm{JS}_{\text{Age}} + \mathrm{JS}_{\text{Target}} + \mathrm{JS}_{\text{Genre}}
+\label{eq:chapter3_total}
+\end{equation}
+
+\begin{figure}[tp]
     \centering
-    \includegraphics[width=0.5\textwidth]{figure/chapter_2/cluster.eps}
-    \caption{平均連結法，重心法，ウォード法の概念図}
-    \label{fig:chapter2_clustering}
+  \includegraphics[width=0.8\textwidth]{figure/chapter_3/JS01.eps}
+    \caption{Split作成のためのJS距離に基づくスコア算出}\label{fig:chapter3_js_score}
 \end{figure}
 
-\section{既存モデル適用の課題}
+この分割操作を異なる乱数シードで1000回実行し，$\mathrm{Total\_Score}$が最小となる分割を最終的なデータセット構成として採用した．各セットにおける属性の分布は表~\ref{tab:chapter3_age_distribution}〜\ref{tab:chapter3_genre_distribution}に示す．
 
-初期的な検証により，既存の汎用モデルをそのまま漫画原稿に適用した場合，次のような限界が予想される．
-第一に，漫画原稿における線画・トーンのような二値的・パターン的構造は，自然画像で学習されたフィルタでは十分に表現されない可能性がある．これにより，ページ全体を入力した場合，線の密度やトーンの配置といった画風上の差異が過大に評価され，物語的・意味的な差異が埋没する傾向が生じる．
-第二に，漫画は同一ページ内でも複数のコマ構成・視点・吹き出しが混在する多層構造を持つが，既存モデルはページを一枚の静的画像として扱うため，時間的連続性や登場人物の一貫性を反映しにくい．
-第三に，CLIP などの視覚言語モデルにおいても，学習データが自然画像中心であるため，線画やオノマトペのような非自然的表現に対しては埋め込みが不安定になり得る．これらの制約は，作品の物語構造や感情的展開を反映した推薦を実現する上でのボトルネックとなる．
 
-\section{既存研究との接続と近年の展開}
+年代（Age）および対象読者層（Target）は，各セット間で大きな偏りがなく，バランスの取れた分割となっている．一方，ジャンル（Genre）はカテゴリ数および作品数の制約から一部に偏りが見られ，\texttt{humor}や\texttt{sports}の偏在，\texttt{horror}の欠如が確認される．
+なお，Trainセットには主要なジャンルが網羅されており，学習に必要な多様性はおおむね確保されている．以上より，実用上十分に妥当な分割と評価できる．
 
-近年，非自然画像（漫画・クリップアート等）へのドメイン適応に関する研究が進展しており，弱教師あり学習や平坦解正則化（Mean Teacher，Sharpness-Aware Minimization 等）の組み合わせが有効であることが報告されている．また，Manga109 の拡張アノテーションを活用したセグメンテーション研究など，漫画固有構造を捉えるための教師情報の整備が進みつつある．これらの動向は，漫画を対象とした特徴抽出が単なる画像認識問題にとどまらず，ドメイン固有の表現学習を必要とすることを示唆している．
+\setlength{\tabcolsep}{6pt}
+\begin{table}[tp]
+  \centering
+  \caption{Age（年代）におけるデータ分布}\label{tab:chapter3_age_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    年代 & Train (70) & Val (15) & Test (24) \\
+    \hline
+    1970's  & 4 (5.71\%)  & 1 (6.67\%)   & 2 (8.33\%)   \\
+    1980's  & 17 (24.29\%)& 3 (20.00\%)  & 4 (16.67\%)  \\
+    1990's  & 28 (40.00\%)& 6 (40.00\%)  & 11 (45.83\%) \\
+    2000's  & 20 (28.57\%)& 5 (33.33\%)  & 7 (29.17\%)  \\
+    2010's  & 1 (1.43\%)  & 0 (0.00\%)   & 0 (0.00\%)   \\
+    \hline
+  \end{tabular}
+\end{table}
 
-\section{実験結果}
+\begin{table}[tp]
+  \centering
+  \caption{Target（対象読者層）におけるデータ分布}\label{tab:chapter3_target_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    読者層 & Train (70) & Val (15) & Test (24) \\
+    \hline
+    boy        & 29 (41.43\%) & 5 (33.33\%) & 9 (37.50\%) \\
+    girl       & 16 (22.86\%) & 4 (26.67\%) & 5 (20.83\%) \\
+    young men  & 15 (21.43\%) & 4 (26.67\%) & 7 (29.17\%) \\
+    lady       & 10 (14.29\%) & 2 (13.33\%) & 3 (12.50\%) \\
+    \hline
+  \end{tabular}
+\end{table}
 
-\subsection{次元削減による可視化}
+\vspace{-6pt}
+\begin{table}[tp]
+  \centering
+  \caption{Genre（ジャンル）におけるデータ分布}\label{tab:chapter3_genre_distribution}
+  \begin{tabular}{lccc}
+    \hline
+    ジャンル & Train (70) & Val (15) & Test (24) \\
+    \hline
+    battle               & 6 (8.57\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    four-frame cartoons  & 3 (4.29\%)   & 1 (6.67\%)   & 1 (4.17\%)   \\
+    love romance         & 10 (14.29\%) & 1 (6.67\%)   & 2 (8.33\%)   \\
+    romantic comedy      & 9 (12.86\%)  & 1 (6.67\%)   & 3 (12.50\%)  \\
+    science fiction      & 8 (11.43\%)  & 3 (20.00\%)  & 3 (12.50\%)  \\
+    fantasy              & 10 (14.29\%) & 1 (6.67\%)   & 1 (4.17\%)   \\
+    humor                & 10 (14.29\%) & 4 (26.67\%)  & 1 (4.17\%)   \\
+    animal               & 2 (2.86\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    historical drama     & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    suspense             & 3 (4.29\%)   & 1 (6.67\%)   & 2 (8.33\%)   \\
+    horror               & 2 (2.86\%)   & 0 (0.00\%)   & 0 (0.00\%)   \\
+    sports               & 4 (5.71\%)   & 1 (6.67\%)   & 5 (20.83\%)  \\
+    \hline
+  \end{tabular}
+\end{table}
+\setlength{\tabcolsep}{6pt}  % 他の表に影響が出ないように戻す
 
-\begin{figure}[t]
+
+\newpage
+
+\subsection{トリプレットの作成}
+
+各 Split において，可能な限り多くの「作品トリプレット」$(w^{(a)}, w^{(f)}, w^{(c)})$ を生成する．
+ここで，$w^{(a)}$ はアンカー作品，$w^{(f)}$ は Far（遠い）作品，$w^{(c)}$ は Close（近い）作品を表す．
+具体的には，ある Split $S$ に含まれる各作品 $w_i \in S$ をアンカー $w^{(a)}$ とし，カテゴリ $c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}$ ごとのラベル情報に基づいて，同一 Split 内の他作品 $w_j \in S \setminus \{w_i\}$ を以下の基準で分類する．
+\begin{itemize}
+    \item $w_j$ が $w_i$ と異なるラベルを持つ場合：Far 候補
+    \item $w_j$ が $w_i$ と同じラベルを持つ場合：Close 候補
+\end{itemize}
+アンカー $w_i$ に対するカテゴリ $c$ の Far 候補数を $N^{(S)}_i(c,\mathrm{Far})$，Close 候補数を $N^{(S)}_i(c,\mathrm{Close})$ とおく．このとき，カテゴリ $c$ に基づいて構成可能なトリプレット数 $N^{(S)}_i(c,\mathrm{trip})$ は，以下の式~\ref{eq:chapter3_triplet_each}で定義される．
+\begin{equation}
+N^{(S)}_i(c,\mathrm{trip}) = N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_each}
+\end{equation}
+Split $S$ 全体において，カテゴリ $c$ に基づき構成されるトリプレットの総数は式~\ref{eq:chapter3_triplet_category}のように表される．
+
+\begin{align}
+N^{(S)}(c,\mathrm{trip}) 
+&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{trip}) \notag \\
+&= \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_category}
+\end{align}
+
+さらにSplit $S$ における全カテゴリの総トリプレット数は式~\ref{eq:chapter3_triplet_total}に示すように，全カテゴリ $c$ および作品 $w_i$ について総和をとることで定義される．
+
+\begin{equation}
+N^{(S)}_{\mathrm{trip}} = \sum_{c \in \{\mathrm{Age}, \mathrm{Target}, \mathrm{Genre}\}} \sum_{i=1}^{|S|} N^{(S)}_i(c,\mathrm{Far}) \times N^{(S)}_i(c,\mathrm{Close})
+\label{eq:chapter3_triplet_total}
+\end{equation}
+
+実験において実際に得られた作品トリプレット数を表~\ref{tab:chapter3_triplet_counts}に示す．
+
+\begin{table}[tbp]
+\centering
+\caption{各Splitにおけるカテゴリ別作品トリプレット数}\label{tab:chapter3_triplet_counts}
+\begin{tabular}{lccc}
+\hline
+カテゴリ & Train & Val & Test \\
+\hline
+Age    & 65,960  & 542   & 2,428 \\
+Target & 63,202  & 490   & 2,300 \\
+Genre  & 28,254  & 204   & 852   \\
+\hline
+合計   & 157,416 & 1,236 & 5,580 \\
+\hline
+\end{tabular}
+\end{table}
+
+生成されたトリプレットはシャッフルされた後，カテゴリごとに任意の指定数 $N_{\mathrm{trip}}$（例：500）ずつサンプリングされる．これにより，各 Split において最大で $3 \times N_{\mathrm{trip}}$ 個の多様なカテゴリに基づくトリプレットが抽出される．
+続いて，各作品トリプレット $(w^{(a)}, w^{(p)}, w^{(n)})$ に基づき，それぞれの作品に含まれる複数のページ画像を用いて「ページトリプレット」を構成する．
+各作品のページ数をそれぞれ $N_a$（アンカー），$N_p$（Positive），$N_n$（Negative）としたとき，1つの作品トリプレットから生成可能なページトリプレットの最大数は，
+
+\vspace{-15pt}
+\begin{equation}
+N_{\mathrm{page}} = N_a \times N_p \times N_n
+\label{eq:chapter3_page_triplet}
+\end{equation}
+
+となる．こうして得られたページトリプレットを学習に使用する．
+
+
+\subsection{訓練詳細}
+
+\subsubsection{ベースライン手法}
+初期的な検証として，条件付き類似度学習の有効性を確認するために以下の設定を用いた．
+特徴抽出のバックボーンには，自然画像で事前学習されたモデルを採用した．
+具体的には，元論文 \cite{veit2017conditional} で用いられた ResNet-18 に加え，新たに CLIP-RN50 および CLIP-ViT-B/32 を導入し，比較検討を行った．
+埋め込み次元数 $D$ は，元論文 \cite{veit2017conditional} の設定に準拠して $D=63$ とし，事前学習済みの重みを初期値としたフルファインチューニングを行った．
+画像の前処理には一般的な中心クロップ（Center Crop）を適用し，各作品からランダムにサンプリングされた 1 枚の原稿ページのみを学習および評価の対象とした．
+
+\subsubsection{提案手法}
+漫画ドメインへの適応不足および単一ページ学習による不安定の解消のため，以下の改良を導入した．
+
+\paragraph{漫画特化の前処理とデータ拡張}
+学習時のみ以下Augmentationを導入し，モデルの汎化性能を強化した．
+\begin{itemize}
+    \item \textbf{ランダム閾値による 2 値化：} グレースケール化した画像に対し，エポックごとに$10\%$ の確率で閾値をランダムに変動させて 2 値化を行った．これにより，スキャン品質のばらつきや線の太さの差異に対する耐性を強化し，線画の特徴を強調する効果を狙った．
+    \item \textbf{ガウシアンブラーの適用：} エポックごとに$10\%$ の確率でガウシアンブラーを適用した．これは漫画原稿特有のスクリーントーンをリサイズした際に発生するモアレや高周波ノイズを抑制し，モデルがトーンの細部ではなくページ全体に集中できるようにするためである．
+\end{itemize}
+
+\paragraph{LoRA による効率的ドメイン適応と次元拡張}
+自然画像で学習された CLIP エンコーダの知識を維持しつつ効率的な学習を行うため，LoRA (Low-Rank Adaptation) \cite{hu2022lora} を導入した．
+各モデルへの適用詳細は以下の通りである．
+\begin{itemize}
+    \item \textbf{CLIP-ViT-B/32：} Transformer ブロック内の全 12 層の Attention 層において，Query および Value を算出する全結合層を LoRA 層でラップした．これにより，ページ全体のグローバルな関係性を保持しつつ，漫画特有のレイアウト構造を効率的に学習可能とした．
+    \item \textbf{CLIP-RN50：} CNN 構造を持つ RN50 においては，構造上の制約から \texttt{encode\_image} の出力特徴量に対し LoRA 残差を加算する形式をとった．これにより，CNN 的な局所テクスチャ情報を維持しつつ，ドメイン固有の表現へのシフトを図った．
+\end{itemize}
+また漫画原稿の情報密度の高さを考慮し，潜在空間の表現能力を確保するために埋め込み次元数を $D=512$ へと大幅に拡張した．
+
+\paragraph{複数ページ平均（Multi-page Averaging）による作品表現の構築}
+ベースラインにおける1作品につき1枚の学習では，偶然選択されたシーンに特徴が引きずられ作品全体の属性であるジャンルや年代を正しく反映できない課題があった．
+そこで1作品につき各エポックでランダムに3～5枚の原稿ページを選択し，それらをエンコーダに通した後に特徴空間上で平均化して作品重心ベクトルを算出する手法を導入した．
+この平均化されたベクトルを Anchor，Positive，Negative として用いてトリプレット損失を適用することで，特定のページのばらつきに左右されない作品一貫性のある作風や雰囲気の学習を実現した．
+
+\subsubsection{共通の最適化設定}
+最適化アルゴリズムには ADAM \cite{kingma2017adammethodstochasticoptimization} を採用した．
+学習率は $\alpha = 5 \times 10^{-8}$，モーメンタムパラメータ $\beta_1 = 0.1$，$\beta_2 = 0.001$ と設定し，最大 100 エポックの学習を行った．
+バリデーションセットでの Triplet Accuracy に基づき Early Stopping を適用し，最良のモデルを最終評価に用いた．
+
+
+\newpage
+
+\subsubsection{条件付きページトリプレットの作成}
+
+\begin{table}[htp]
     \centering
-    \begin{subfigure}{0.32\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_2d.eps}
-        \caption{VGG-16特徴量の可視化}
-        \label{fig:chapter2_t-SNE_VGG}
-    \end{subfigure}
-    \begin{subfigure}{0.32\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_plot_res.eps}
-        \caption{CLIP学習済みResNet特徴量の可視化}
-        \label{fig:chapter2_t-SNE_resnet}
-    \end{subfigure}
-    \begin{subfigure}{0.32\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/tsne_plot_vit.eps}
-        \caption{CLIP学習済みViT特徴量の可視化}
-        \label{fig:chapter2_t-SNE_vit}
-    \end{subfigure}
-    \caption{VGG, ResNet, ViTを通した漫画原稿特徴量のt-SNEによる可視化}
-    \label{fig:chapter2_t-SNE_images}
-\end{figure}
-
-図\ref{fig:chapter2_t-SNE_images}に，VGG-16，CLIP学習済みResNet（RN50），およびViT（ViT-B/32）に基づく漫画原稿ページの特徴ベクトルをt-SNEで可視化した結果を示す．各点は1ページ分の特徴量を示し，色は異なる作品を表す．また，各モデルのクラスタ分離度（Cluster Separation Score, CSS）を表\ref{tab:chapter2_css_results}に示す．
-
-\begin{table}[h]
-    \centering
-    \caption{各特徴量におけるクラスタ分離度}
-    \label{tab:chapter2_css_results}
-    \begin{tabular}{l c}
-        \hline
-        モデル & クラスタ分離度 (CSS) \\
-        \hline
-        VGG-16 & 1.1170 \\
-        CLIP学習済みResNet (RN50) & 1.2182 \\
-        CLIP学習済みViT (ViT-B/32) & 1.1875 \\
-        \hline
+    \caption{学習用（Train）に使用したページトリプレット構成}
+    \label{tab:train_triplet}
+    \begin{tabular}{ccc}
+    \hline
+    \# of Triplets/c & A:N:P & Total\\
+    \hline
+    5k   & (1:1:1) & 15k \\
+    12.5k  & (1:1:1) & 37.5k \\
+    25k  & (1:1:1) & 75k \\
+    \hline
     \end{tabular}
 \end{table}
 
-VGG-16の特徴空間（図\ref{fig:chapter2_t-SNE_VGG}）では特徴の分布が広範囲にわたり，明確なクラスタ形成は見られない．これは，VGG-16が分類タスクに最適化されたモデルであり，漫画特有のスタイルや構造を十分に捉えられていないためと考えられる．
+\begin{table}[htp]
+\centering
+\caption{検証用（Validation）に使用したページトリプレット構成}
+\label{tab:val_triplet}
+\begin{tabular}{cccc}
+\hline
+\# of Triplets/c & Val/c & A:N:P & Total\\
+\hline
+5k   & 100   & (5:1:1) & 0.5k \\
+12.5k  & 150   & (5:2:1) & 1.5k \\
+25k  & 200   & (5:3:1) & 3k \\
+\hline
+\end{tabular}
+\end{table}
 
-一方，CLIP学習済みResNetの特徴空間（図\ref{fig:chapter2_t-SNE_resnet}）では，作品ごとのクラスタが明確に分離されている．ResNetの畳み込み構造により局所特徴を捉えつつ，CLIPの学習により画像と言語の統合的特徴抽出が可能となっていると推察される．
-ViTの特徴空間（図\ref{fig:chapter2_t-SNE_vit}）もクラスタ形成が見られるが，分離度はResNetよりやや低い．ViTは畳み込み構造を持たず，画像全体の文脈的特徴を重視する一方，局所的情報の考慮が相対的に弱いためと考えられる．
-次に，作品「爆烈！かんふー娘（BakuretsuKungFuGirl）」と「デュアルジャスティス（DualJustice）」に着目する．
+\begin{table}[htp]
+\centering
+\caption{評価用（Test）に使用したページトリプレット構成}
+\label{tab:test_triplet}
+\begin{tabular}{ccc}
+\hline
+\# of Triplets/c & A:N:P & Total\\
+\hline
+ 800   & (3:2:1) & 4.8k \\
+\hline
+\end{tabular}
+\end{table}
 
-図\ref{fig:chapter2_2work_sample}に両作品の原稿サンプルを示す．「爆烈！かんふー娘」はコミカルで柔らかな線が特徴的なラブコメであり，「デュアルジャスティス」はハイコントラストでダイナミックな構図を持つアクション作品である．
 
-\begin{figure}[t]
-    \centering
-    \begin{subfigure}{0.4\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/Sample_bakuretsu.eps}
-        \caption{爆烈！かんふー娘}
-        \label{fig:chapter2_2work_sample_bakuretsu}
-    \end{subfigure}
-    \begin{subfigure}{0.4\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/Sample_dual.eps}
-        \caption{デュアルジャスティス}
-        \label{fig:chapter2_2work_sample_dual}
-    \end{subfigure}
-    \caption{爆烈！かんふー娘とデュアルジャスティスの原稿例}
-    \label{fig:chapter2_2work_sample}
-\end{figure}
+条件付き作品トリプレット $(w^{(a)}, w^{(n)}, w^{(p)}, c)$ は作品単位での三つ組である．
+これをもとに，個々の作品に含まれる原稿ページ画像を用いた条件付きページトリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ の作成手法について述べる．
+ここで，$x_{(a)}$ はアンカー（Anchor）ページ，$x_{(p)}$ は正例（Positive）ページ，$x_{(n)}$ は負例（Negative）ページを表し，それぞれ対応する作品 $w^{(a)}, w^{(p)}, w^{(n)}$ に属するページ画像からランダムに選定される．
+Anchor，Positive，Negativeに対し選択するページ数を(A:N:P)と表す．
 
-図\ref{fig:chapter2_tsne_comparison}に両作品の特徴ベクトルをt-SNEで可視化した結果を示す．VGG-16（図\ref{fig:chapter2_tsne_comparison}左）では両作品のクラスタ境界が曖昧で混在領域が見られる．これはVGG-16が局所的なエッジやテクスチャに依存し，ページ全体の構成や作風の違いを適切に反映できていないためと考えられる．
 
-一方，ResNet（中央）およびViT（右）では，両作品のクラスタが明確に分離している．
+学習・検証・評価における条件ごとのトリプレットの構成と総数を表\ref{tab:train_triplet}から\ref{tab:test_triplet}に示す．
+学習（Train）は表\ref{tab:chapter3_triplet_counts}に示したトリプレット集合から条件$c \in \{\text{Age, Target, Genre}\}$ ごとに $N_{\mathrm{trip}}$（5k，12.5k，25k）件をランダムにサンプリングした．
+検証（Validation）においては，Train時のトリプレット数に対し約10\%のページトリプレットを確保することを目安とした．
+ただし表\ref{tab:chapter3_triplet_counts}に示される通り条件ごとのValidation用作品トリプレット数には上限があるため，最も少ないGenre条件（200件）に基づきAgeおよびTargetからも最大200件ずつを選定した．
+この制約の下で，Anchor，Positive，Negativeに対し選択するページ数(A:N:P)を調整した．
+評価（Test）に関しても同様に，Genre条件における上限を基準とし，各条件から均等に800件の作品トリプレットを選出した．
+Testにおけるページトリプレット数は，学習時の$N_{\mathrm{trip}}$に依存せず一定とし，汎化性能を比較可能な状態で評価を行えるようにした．
 
-\begin{figure}[t]
-    \centering
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/2work_vgg.eps}
-        \caption{VGG-16特徴量}
-        \label{fig:chapter2_2work_t-SNE_VGG}
-    \end{subfigure}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/2work_resnet.eps}
-        \caption{ResNet特徴量}
-        \label{fig:chapter2_2work_t-SNE_resnet}
-    \end{subfigure}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/2work_vit.eps}
-        \caption{ViT特徴量}
-        \label{fig:chapter2_2work_t-SNE_vit}
-    \end{subfigure}
-    \caption{爆烈！かんふー娘とデュアルジャスティスのt-SNEによる可視化結果}
-    \label{fig:chapter2_tsne_comparison}
-\end{figure}
 
-\subsection{潜在空間上の類似度に基づく類似作品の分析}
+\subsection{評価指標}
 
-推薦の基準作品として「LoveHina\_vol14」を指定し，各モデルにおける類似度上位5作品を表\ref{tab:chapter2_similar_vgg}～\ref{tab:chapter2_similar_vit}に示す．表中のEDはユークリッド距離，CSはコサイン類似度を示す．
+\subsubsection{トリプレット正解率}
+
+提案法の評価のため埋め込み空間上でのトリプレット正解率（Accuracy）を算出した．
+評価用の条件付き原稿トリプレット $(x_{(a)}, x_{(n)}, x_{(p)}, c)$ に対し次式 (\ref{eq:triplet_distance_test}) が $0$ 以上となる割合を算出した．
+チャンスレートは 50\% である．
+\begin{align}
+D_{\mathrm{test}}(x_i, x_j, x_l, c; m) &= D(x_i, x_j; m_c) - D(x_i, x_l; m_c)  \label{eq:triplet_distance_test} 
+\end{align}
+
+\subsubsection{平均適合率}
+
+以降の評価は正解率が最も高かったCLIP-RN50モデルに限定して行う．
+提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し評価を実施した．
+Testに含まれる約2400枚の画像をアンカー $q$ とし，属性条件 $c$ の空間上でTop-1000の最近傍検索を行った結果とラベルの一致率を算出した．
+提案法の推薦性能を検証するため3種類のマスク埋め込み空間それぞれに対し平均適合率Average Precision（AP）を用いた評価を実施した．
+これは，アンカー $q$ に対する検索結果の上位 $k$ 件における正解率を示す指標であり，特に情報検索の文脈において広く用いられている．
+
+評価指標には，アンカー $q$ に対する平均適合率Average Precision（AP）を用い，式（\ref{eq:ap}），（\ref{eq:precision}）に従って定義される．
+属性条件 $c$ における一致アイテムが上位に存在するほど，$\mathrm{AP}^{(c)}(q)$ は1に近づく．
+全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均することで，各属性に対するmean Average Precision（mAP）を算出し，各埋め込み空間を評価した．
+
+\begin{align}
+\mathrm{AP}^{(c)}(q) &= \frac{1}{R} \sum_{k=1}^{K} P(k) \cdot \mathrm{rel}^{(c)}(k) \label{eq:ap} \\
+P(k) &= \frac{1}{k} \sum_{i=1}^{k} \mathrm{rel}^{(c)}(i) \label{eq:precision}
+\end{align}
+ここで$K$ は検索上限（1000），$R$ は正解数，$\mathrm{rel}^{(c)}(k)$ は検索結果の上位 $k$ 番目がアンカーと属性条件 $c$ において一致すれば1，それ以外は0を返す．これをもとに全アンカーに対する $\mathrm{AP}^{(c)}(q)$ を平均しmean Average Precision（mAP）を得る．これは各条件付き空間における意味的一貫性の強さを示す．
+
+\newpage
+
+
+
+\section{結果（ベースライン手法）}
+
+\subsection{トリプレット数の違いによる正解率の変化}
+
+\begin{table}[t]
+  \centering
+  \caption{トリプレット数別の各モデルのTotal Accuracy（\%）}
+  \begin{tabular}{c||c|c|c} \hline
+    \# of Triplets & ResNet18 & CLIP-RN50 & CLIP-ViT \\ \hline\hline
+    5k    & 52.94    & 56.17     & 51.40     \\ \hline
+    12.5k   & 54.21    & 57.48     & 52.43     \\ \hline
+    25k   & 54.52    & \textbf{60.31}     & 53.28     \\ \hline
+  \end{tabular}
+  \label{tab:cmsn_total_masked}
+\end{table}
+
+表\ref{tab:cmsn_total_masked}に，トリプレット数を変化させた場合における各モデルのTotal Accuracyの比較結果を示す．
+表から，トリプレット数の増加に伴い正解率が向上する傾向が確認できる．
+特にCLIP-RN50では25k件のトリプレットを用いた際に60.31\%のTotal Accuracyを記録し，最も高い性能を示した．一方ResNet18およびCLIP-ViTにおける性能向上は緩やかであった．
+CLIP-RN50は多様な事前学習データに基づき，視覚特徴の表現力が高く，条件$c$に応じた類似度の識別に有効であったと考えられる．一方で正解率は最大でも約60\%にとどまり，ImageNetベースのCSNs元論文の結果（約90\%）と比べて低く，漫画画像の視覚情報のみを用いた類似度学習には限界があることが示唆される．
+
+
+\subsection{条件別のトリプレット正解率}
+
+\begin{table}[t]
+  \centering
+  \caption{25k件学習時の各モデルの条件別正解率（\%）}
+  \begin{tabular}{c||c|c|c|c} \hline
+    Model  & Age & Target & Genre & Total \\ \hline\hline
+    ResNet18   & 51.71 & 62.04 & 49.84 & 54.52 \\ \hline
+    CLIP-RN50   & \textbf{58.02} & \textbf{66.57} & \textbf{56.04} & \textbf{60.31} \\ \hline
+    CLIP-ViT    & 51.07 & 58.25 & 50.44 & 53.28 \\ \hline
+  \end{tabular}
+  \label{tab:condition_accuracy_masked}
+\end{table}
+
+続いて各モデルの異なる条件（年齢層（Age），対象読者（Target），ジャンル（Genre））に対する分類性能を比較した．
+表\ref{tab:condition_accuracy_masked}に，学習に25k件のトリプレットを用いた場合の各モデルにおける（Total Accuracy）および条件別正解率（\%）を示す．
+CLIP-RN50は全条件において他モデルより高い性能を示し，Target条件では66.57\%と最も高かった．
+これは読者層に関わる構図や描線といった視覚的特徴を適切に捉えた結果と考えられる．
+一方，Genre条件では50\%前後にとどまり，ジャンルのような抽象度の高い属性は画像特徴のみでは捉えにくいことが分かる．
+Age条件では，CLIP-RN50が58.02\%と最も高かった一方，ResNet18・CLIP-ViTは51\%前後にとどまった．この差異から，CLIP-RN50が登場人物の描写や構図など，年代的傾向に関連する視覚要素を他モデルよりも効果的に学習していたと考えられる．
+
+\subsection{マスク有無別の正解率}
+
+\begin{table}[t]
+\centering
+\caption{25k件学習時のマスク有無別Total Accuracy（\%）}
+\begin{tabular}{c||c|c|c} \hline
+Mask & RN18 & CLIP-RN50 & CLIP-ViT\\ \hline\hline
+w/o  & 55.39 &  60.19 & 54.02  \\ \hline
+w    & 54.52 &  60.31 & 53.28  \\ \hline
+\end{tabular}
+\label{tab:total_acc_mask_comparison}
+\end{table}
+
+本節では，条件付きマスクの適用がモデルの性能に与える影響について検討する．
+表\ref{tab:total_acc_mask_comparison}に，各モデルに対し25k件のトリプレットを用いて学習した際の，マスクあり（w）およびなし（w/o）のTotal Accuracyを示す．
+CLIP-RN50においては，マスクを適用することでわずかながら正解率の向上が見られたが，ResNet18およびCLIP-ViTでは逆に精度が低下する結果となった．
+この傾向は，漫画画像においてジャンル，対象読者層，年代といった各条件間の視覚的な境界が曖昧であることに加え，マスクによる次元数制約が特徴表現の自由度を制限した可能性を示唆している．また，これらの抽象的な属性と低次視覚特徴との間の対応関係が必ずしも強固ではないことも要因として考えられる．
+
+\subsection{平均適合率による評価}
+
+\begin{table}[t]
+  \centering
+  \caption{属性ごとの検索に対するmean Average Precision（mAP）}
+  \label{tab:retrieval_map}
+  \begin{tabular}{ccc} \hline
+    Age & Target & Genre \\ \hline
+    0.3660   & 0.3370        & 0.1652       \\ \hline
+  \end{tabular}
+\end{table}
+
+CLIP-RN50モデルを用い，テストデータから選出した約2400枚の画像をクエリとして，各条件空間上での近傍探索を行った．
+表\ref{tab:retrieval_map}に，各属性における検索精度の指標として平均適合率（mAP）を示す．
+結果として，属性間での性能差は確認されたものの，全体としてmAPは最大でも0.37程度にとどまった．一般的な情報検索タスクにおいて高い性能とされる0.5の基準には達しておらず，本手法による検索性能には改善の余地がある．
+特にGenre属性におけるmAPは0.1652と他の属性に比べて著しく低く，視覚的特徴のみを用いて漫画のジャンルを識別することの困難さが浮き彫りとなった．これは，ジャンルという概念が視覚情報だけでなく，物語内容や文脈に強く依存していることを示唆している．
+
+\newpage
+
+\section{結果（改良手法）}
+
+本節では，LoRA によるドメイン適応，埋め込み次元の拡張（$D=512$），および複数ページ平均を用いた改良手法（以下，提案手法）の評価結果について述べる．
+ベースライン手法で課題となった抽象的属性の識別性能および学習効率の改善に焦点を当て，比較検証を行った．
+
+\subsection{ベースライン手法と提案手法の比較評価}
+
+提案手法における学習効率と最終的な精度の推移を確認するため，ベースラインにおける最高精度（CLIP-RN50，25k 件学習時）と提案手法の比較を行った．その結果を表 \ref{tab:comparison_baseline_proposed} に示す．
 
 \begin{table}[htbp]
-    \centering
-    \caption{VGGにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
-    \label{tab:chapter2_similar_vgg}
-    \begin{tabular}{lcc}
-        \hline
-        作品 & ED & CS \\
-        \hline
-        LoveHina\_vol01 & 5.78 & 0.986 \\
-        Raphael & 9.26 & 0.963 \\
-        TennenSenshiG & 9.55 & 0.960 \\
-        Belmondo & 9.60 & 0.961 \\
-        MoeruOnisan\_vol01 & 9.74 & 0.959 \\
-        \hline
-    \end{tabular}
+  \centering
+  \caption{ベースラインの最高精度と提案手法（3 ページ平均）の比較（Total Accuracy）}
+  \label{tab:comparison_baseline_proposed}
+  \begin{tabular}{l|c|c|c} \hline
+    手法 & バックボーン & トリプレット数 & Total Accuracy (\%) \\ \hline \hline
+    ベースライン & CLIP-RN50 & 25k & 60.31 \\ \hline
+    \textbf{提案手法} & CLIP-RN50 & 5k & 62.09 \\
+    \textbf{提案手法} & CLIP-ViT-B/32 & 5k & \textbf{62.50} \\ \hline
+  \end{tabular}
 \end{table}
+
+表 \ref{tab:comparison_baseline_proposed} より，提案手法はわずか 5k 件の学習トリプレット数で，ベースラインの 25k 件学習時の精度を全モデルにおいて上回る結果となった．
+特筆すべきはバックボーンの性能逆転である．ベースラインでは CNN ベースの RN50 が優位であったのに対し，提案手法では ViT-B/32 が最高精度を記録した．これは，LoRA によるアダプションが ViT の自己注意機構（Self-Attention）に作用し，ページ全体の構成的な特徴をより効果的に漫画ドメインへ適合させたためと考えられる．
+
+
+\subsection{条件別のトリプレット正解率と考察}
+
+提案手法において，特にどの属性の識別性能が向上したかを分析するため，条件別の正解率を算出した．表 \ref{tab:proposed_condition_accuracy} に，提案手法（5k 件学習時）の結果を示す．
 
 \begin{table}[htbp]
-    \centering
-    \caption{CLIP-ResNetにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
-    \label{tab:chapter2_similar_resnet}
-    \begin{tabular}{lcc}
-        \hline
-        作品 & ED & CS \\
-        \hline
-        LoveHina\_vol01 & 0.253 & 0.993 \\
-        HinagikuKenzan & 0.473 & 0.977 \\
-        Arisa & 0.474 & 0.977 \\
-        MagicStarGakuin & 0.516 & 0.971 \\
-        BakuretsuKungFuGirl & 0.522 & 0.974 \\
-        \hline
-    \end{tabular}
+  \centering
+  \caption{提案手法（5k 件学習時）におけるモデル別の条件別正解率（\%）}
+  \label{tab:proposed_condition_accuracy}
+  \begin{tabular}{l||c|c|c|c} \hline
+    Model  & Age & Target & Genre & Total \\ \hline\hline
+    CLIP-RN50   & 52.62 & 66.26 & 60.93 & 62.09 \\ \hline
+    CLIP-ViT-B/32 & 53.16 & \textbf{66.88} & \textbf{61.51} & \textbf{62.50} \\ \hline
+  \end{tabular}
 \end{table}
 
-\begin{table}[htbp]
+ベースライン（表 \ref{tab:condition_accuracy_masked}）と比較すると，Age および Target 条件においても改善が見られるが，最も顕著な向上は Genre（ジャンル）属性において確認された．ベースラインの最高精度 $56.04\%$ に対し，提案手法では \textbf{61.51\%} と大幅な向上を記録した．
+
+この Genre 正解率の向上は，複数ページ平均による「作品重心ベクトル」の導入が極めて有効に機能した結果であると考えられる．ジャンルという属性は，特定の 1 シーン（例：キャラクターのアップ画像）のみでは判別が困難であるが，複数枚のページを統合して評価することで，コマ割りの密度，トーンの多用，描線のタッチといった「作品全体に漂う視覚的傾向」を安定して捉えられるようになったことが示唆される．
+
+また，評価（Test）においては，サンプリングされるページによる偶然性を排除するため，1 作品につき 5 回のサンプリング試行を行い，その平均値を最終的なスコアとして採用した．このプロセスにより，提案手法が特定のページ画像に依存せず，作品の持つ本質的な視覚特徴を学習できていることが確認された．
+
+
+\subsection{平均適合率による評価}
+
+
+\subsection{埋め込み空間における近傍事例の定性評価}
+
+\begin{figure}[htb]
+  \centering
+  \begin{subfigure}{0.48\textwidth}
     \centering
-    \caption{CLIP-ViTにおける LoveHina\_vol14 類似作品上位 5 作品とその類似度}
-    \label{tab:chapter2_similar_vit}
-    \begin{tabular}{lcc}
-        \hline
-        作品 & ED & CS \\
-        \hline
-        LoveHina\_vol01 & 0.944 & 0.994 \\
-        HinagikuKenzan & 1.750 & 0.981 \\
-        Arisa & 1.849 & 0.978 \\
-        MagicStarGakuin & 2.017 & 0.976 \\
-        BakuretsuKungFuGirl & 2.030 & 0.975 \\
-        \hline
-    \end{tabular}
-\end{table}
-
-すべてのモデルで「LoveHina\_vol01」が最も類似度が高く，シリーズ内の一貫性が反映されていることが確認された．特にコサイン類似度は0.98以上であり，モデルを問わず同一シリーズ作品が近接している．
-
-ResNetとViTは推薦結果が一致し，HinagikuKenzan，Arisa，MagicStarGakuin，BakuretsuKungFuGirlが共通して選ばれた．これは両モデルが画像のグローバルな特徴を捉えていることを示唆する．一方，VGGでは異なる作品群が選出され，特徴抽出の違いが表れている．
-
-\begin{figure}[ht]
+    \setlength{\fboxsep}{0pt}%
+    \fcolorbox{black}{white}{\includegraphics[height=0.33\textheight]{figure/chapter_3/pages/1.eps}}
+    \subcaption{Anchor}\label{fig:chapter3_near_ex1_anchor}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
     \centering
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/LOVE.jpg_(827x1170)_(1-1).eps}
-        \caption{ラブひな(14巻)}
-    \end{subfigure}
-    \hspace{5pt}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/Love1.jpg_(827x1170)_(1-1).eps}
-        \caption{ラブひな(1巻)}
-    \end{subfigure}
-    \hspace{5pt}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/HinagikuKEnzan.jpg_(827x1170)_(1-1).eps}
-        \caption{ひなぎく見参！}
-    \end{subfigure}
-
-    \vspace{10pt}
-
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/Arisa.jpg_(827x1170)_(1-1).eps}
-        \caption{ありさのじじょう}
-    \end{subfigure}
-    \hspace{5pt}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/magic.jpg_(827x1170)_(1-1).eps}
-        \caption{マジスタ}
-    \end{subfigure}
-    \hspace{5pt}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_rec_vit/bakuretsu.jpg_(827x1170)_(1-1).eps}
-        \caption{爆烈！かんふー娘}
-    \end{subfigure}
-
-    \caption{ResNet, ViTを用いた際の推薦元および推薦された作品}
-    \label{fig:chapter2_recommended_images}
+    \includegraphics[height=0.33\textheight]{figure/chapter_3/pages/2.eps}
+    \subcaption{Top-1}\label{fig:chapter3_near_ex1_top1}
+  \end{subfigure}
+  \vspace{4pt}
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.33\textheight]{figure/chapter_3/pages/3.eps}
+    \subcaption{Top-2}\label{fig:chapter3_near_ex1_top2}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.48\textwidth}
+    \centering
+    \includegraphics[height=0.33\textheight]{figure/chapter_3/pages/4.eps}
+    \subcaption{Top-3}\label{fig:chapter3_near_ex1_top3}
+  \end{subfigure}
+  \caption{アンカー原稿と近い位置にあるページ例（例1）}\label{fig:chapter3_near_examples_1}
 \end{figure}
 
-図\ref{fig:chapter2_recommended_images}に，ResNetおよびViTを用いた際の推薦元作品および推薦された作品の原稿画像を示す．推薦作品には大きな目や柔らかな輪郭線のキャラクターが多く登場し，感情表現が誇張されている特徴が見られた．コマ構成は対話中心でデフォルメ表現が多用され，背景は明るい日常風景が多い．物語傾向としては恋愛や人間関係を含むコミカルな展開が特徴的である．
+\newpage
 
-ResNetはCNN構造により局所的なエッジやテクスチャを保持しつつ，キャラクター配置や背景パターンを考慮してラブコメ特有の画風や構成を学習したと考えられる．ViTは画像全体の構造やコマ間の関係を抽出し，作品特徴を捉えた可能性がある．両モデルとも類似した表情やコマ構成の特徴を持つ作品を近接させており，ラブコメ作品の視覚的・物語的特徴を反映している．
+本節では，学習された埋め込み空間の特性を定性的に評価するため，特定の原稿ページをアンカーとした際の近傍事例を示す．
+図\ref{fig:chapter3_near_examples_1}は，あるアンカーに対して算出された類似度上位3件（Top-1〜Top-3）のページ画像である．
 
-一方，VGGは局所的なエッジやテクスチャに基づく類似度算出であり，ResNetやViTとは異なる推薦結果を示した．ResNetはスキップコネクションにより高次構造特徴を抽出し，ViTは自己注意機構を用いて画像全体情報を考慮するため，両者は類似した推薦結果を示したが，ユークリッド距離には若干の差異が見られた．
+これらの事例観察から，提案手法によって構築された埋め込み空間の特徴として，コマ割りの構造や画面の密度感における高い一致が確認された．
+具体的には，パネルの数や配置，縦横比，余白の取り方，吹き出しの量といったレイアウト統計が類似度の主要因となっている．
+一方で，画風の類似性は十分に捉えきれていない傾向がある．上位にランクインしたページは，レイアウト的にはアンカーと酷似しているものの，線のタッチやトーンの使用法といった作画スタイルが異なる場合が散見される．
+これは，本モデルが構図的な特徴を優先的に学習していることを示唆しており，前述のGenre属性におけるmAPの低さとも整合する結果である．
+また，画像の回転方向などが類似度に影響を与えている例も見られ，前処理やデータ拡張による幾何学的な正規化の効果が限定的であった可能性も考えられる．
 
-類似度指標の観点では，コサイン類似度はすべてのモデルで0.98以上と高く，作風の一貫性を捉えていることが示唆された．ユークリッド距離はVGGでばらつきが大きい一方，ResNetとViTでは変動が小さかった．
+以上の観察より，視覚的特徴のみを用いたページレベルの推薦には限界が存在することが確認された．
+画風とレイアウトの両面においてよりロバストな類似度判定を実現するためには，特徴抽出モデルの構造や学習手法の改良など，視覚的側面からのさらなる検討も課題として残る．
 
-以上より，VGGはローカル特徴に依存し，ResNetとViTはグローバル特徴を重視するモデル特性が反映されたと考えられる．
+しかしながら，視覚的特徴の表現力を向上させたとしても，それだけでは物語の文脈や読者体験の質といった高次の情報を十分に表現しきれないことが本章の分析から明らかとなった．
+したがって，より高度な推薦を実現するためには，視覚的アプローチの改善にとどまらず，次章で扱う物語的・感情的側面からの補完が不可欠である．
+%-------------------------------
+
+\subsection{本章の総括}
+
+本章の実験を通じ，条件付き類似度学習（CSNs）に LoRA および複数ページ平均を導入することで，漫画推薦における視覚的類似度の制御性が大幅に向上することを示した．特に，画像のみでは困難とされたジャンル判別において一定の成果を得たことは，内容ベース推薦における視覚情報の可能性を広げるものである．
+
+しかしながら，依然として Age（年代）の正解率は $53\%$ 程度にとどまっており，視覚情報のみで作品の時代背景や物語の深層的な文脈を捉えることには限界も存在する．次章では，この視覚的アプローチを補完するため，大規模言語モデル（LLM）を用いた物語の感情展開解析を導入し，視覚・物語の両面からアプローチする多角的な推薦手法へと拡張する．
 
 
-\todo{mAPに基づく評価も行う．3章でも良いんだけど}
+\section{まとめ}
 
-\subsection{階層クラスタリング}
+本章では，Conditional Similarity Networks（CSNs）を用いた多視点画像推薦の枠組みを提案し，漫画原稿画像からジャンル・年代・読者層に基づく推薦の可能性を検証した．
+実験の結果，CLIP-RN50を用いたモデルは条件に応じた埋め込み空間の学習に成功したものの，特にジャンルのような抽象度の高い属性では識別性能に限界が見られた．
+定性評価からは，モデルが画風よりもコマ割りや密度といったレイアウト特徴に強く依存していることが示唆された．
+この課題に対し，今後はマスク次元数の拡張や画風特化の特徴抽出器の導入といった改善を試みる必要がある．
 
-各クラスタリング手法により，リンクマトリックス $(10601, 4)$ が生成され，これを用いてデンドログラムを作成した．図\ref{fig:chapter2_dendro_images}に，CLIP学習済みResNet特徴に対する各種階層クラスタリング結果の上位5階層を示す．
+以上の知見は，視覚的類似性のみに依存した推薦の限界を示すと同時に，より高次の意味情報の必要性を浮き彫りにしている．
+そこで次章では視覚的アプローチを補完する新たな視点として，物語の時間的展開に伴う感情の起伏（感情アーク）に着目し，これを物語構造を表す特徴量として推薦に活用する手法について論じる．
 
-\begin{figure}[t]
-    \centering
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/resnet_dendrogram.eps}
-        \caption{平均連結法}
-        \label{fig:chapter2_dendro_avg}
-    \end{subfigure}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/resnet_dendrogram-1.eps}
-        \caption{重心法}
-        \label{fig:chapter2_dendro_centroid}
-    \end{subfigure}
-    \begin{subfigure}{0.3\textwidth}
-        \centering
-        \includegraphics[width=\textwidth]{figure/chapter_2/fig_hieraical/ward_resnet_dendrogram.eps}
-        \caption{ウォード法}
-        \label{fig:chapter2_dendro_ward}
-    \end{subfigure}
-    \caption{CLIP学習済みResNet特徴量の階層クラスタリング結果}
-    \label{fig:chapter2_dendro_images}
-\end{figure}
-
-平均連結法では，クラスタ内の点間距離の平均を基準とし，小規模クラスタが多く形成されやすい．重心法はクラスタの重心間距離を基準とし，少数の大規模クラスタが形成される傾向がある．ウォード法はクラスタ内分散の最小化を目指し，バランスの良いクラスタ構造を形成する．
-
-これらの結果から，クラスタリング手法の選択は特徴量の分布構造に応じて重要であり，ウォード法は均一かつ分離性の高いクラスタを生成し，解釈に有用であると考えられる．
-
-\section{本章のまとめと次章への展望}
-
-本章では，既存の大規模画像認識モデルを用いて漫画原稿から特徴を抽出する枠組みを整理し，その限界を理論的および実証的に述べた．これらのモデルは，画像の構成要素を効率的に抽出できる一方で，漫画特有の線画的表現やページ内構造，さらには物語的連続性を十分に反映するには不十分である．
-したがって，第3章では，これらの課題を踏まえ，漫画ドメインへの適応を目的とした学習手法を検討する．具体的には，半教師ありドメイン適応や平坦解正則化を導入し，少量の漫画データからでも安定した特徴抽出を実現するためのモデル設計を行う．さらに，コマ・吹き出しといった局所情報を条件として統合することで，意味的・視覚的両面から漫画推薦を実現する枠組みを構築する．
