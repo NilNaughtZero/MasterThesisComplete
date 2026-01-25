@@ -1,69 +1,267 @@
 % !TEX root = main.tex
-\chapter{視覚・意味情報を統合したマルチモーダル特徴分析と評価}
+\chapter{マルチモーダル情報統合による推薦システムの構築と評価}
 \label{chap:4}
 
 % ----------------------------------------------------------------------
 \section{はじめに}
-第2章で提案した画像類似度ネットワークは、CLIP 等の事前学習モデルを活用することで画風やレイアウトといった視覚的側面の抽出において有効性を示した．
-また、第3章ではセリフの感情推移に基づく感情アークを定義し、スポーツやバトルといった物語の様式美を捉えることが可能であることを確認した．
+第3章では感情アークは物語の起伏を捉えるうえで有効である一方，SFやファンタジーといった世界観設定に由来するジャンルの識別には限界があることが示された．
+そこで本章では視覚情報および感情アークに加え，セリフデータに基づいた低次元文書ベクトルを導入する．
+これにより作品固有の設定や語彙情報を特徴量として付与し，世界観の差異を補完する．
+また第2章および第3章で提案した各指標に本章の文書特徴を融合させ，これら3つのモダリティが持つ相補性を最大限に活用する．
+多角的な情報の統合により，単一の指標では到達不可能な推薦品質の向上を目指す．
+% ----------------------------------------------------------------------
 
-しかし、第3章の分析結果によれば、感情アークのみでは SF やファンタジー、時代物といった設定や舞台背景に依存する世界観の識別において限界があることが判明した．
-本章では、この課題を解決するため、セリフの語彙情報に基づく言語的特徴を導入し、視覚、物語、言語の 3 つのモダリティを統合したマルチモーダル特徴分析を行う．
-各特徴量が持つ情報の相補性を評価し、漫画作品の内容を多角的に表現する解析基盤の構築を試みる．
+\section{セリフに基づく文書ベクトルの設計}
+Manga109のXMLアノテーションから作品内のセリフおよびモノローグを抽出し，Sudachiを用いた形態素解析を行う．
+長文テキストは約1.2万文字単位で分割し，品詞フィルタリングによって名詞を抽出することで，世界観や設定に関する語彙に情報を集中させる．
+また，Unicode正規化を施すことで表記揺れを抑制する．
+次に，これらの単語群を数理的に扱うため，単語の出現頻度に基づいた表現手法である $Bag$-$of$-$Words$（$BoW$）を適用する．
+その際，単語の重要度を考慮した $TF$-$IDF$ による重み付けを行い，さらに潜在意味解析（$LSA$）を用いて100次元の低次元空間へ圧縮することで，単語間の意味的な関連性を反映した文書ベクトルを得る．
+
+\section{視覚的・意味的情報の統合}
+\subsection{属性予測モデルによる特性解析と空間射影}
+
+\begin{figure}[t]
+    \centering
+    \begin{tikzpicture}[
+        node distance=1.5cm and 1cm,
+        block/.style={rectangle, draw, fill=white, minimum width=3cm, minimum height=1cm, align=center, line width=0.8pt},
+        data/.style={trapezium, draw, fill=gray!10, trapezium left angle=70, trapezium right angle=110, minimum width=2.5cm, minimum height=0.8cm, align=center, line width=0.8pt},
+        process/.style={rounded corners, draw, fill=blue!5, minimum width=3.5cm, minimum height=1.2cm, align=center, line width=1pt},
+        arrow/.style={-{Stealth[scale=1.2]}, line width=0.8pt}
+    ]
+
+    % 入力層
+    \node[data] (emo) {感情アーク指標};
+    \node[data, right=of emo] (text) {文書ベクトル};
+
+    % 中間層 (XGBoost)
+    \node[process, below=1.2cm of $(emo.south)!0.5!(text.south)$] (xgb) {XGBoost 分類器\\(属性予測モデル)};
+
+    % 属性別パス
+    \node[block, below left=1.5cm and -0.5cm of xgb] (age) {Age 予測};
+    \node[block, below=1.5cm of xgb] (target) {Target 予測};
+    \node[block, below right=1.5cm and -0.5cm of xgb] (genre) {Genre 予測};
+
+    % 出力層 (OOF確率)
+    \node[data, below=1.2cm of target] (oof) {OOF 予測確率ベクトル\\(属性空間への射影)};
+
+    % 矢印
+    \draw[arrow] (emo) -- (xgb);
+    \draw[arrow] (text) -- (xgb);
+    \draw[arrow] (xgb) -- (age);
+    \draw[arrow] (xgb) -- (target);
+    \draw[arrow] (xgb) -- (genre);
+    \draw[arrow] (age) -- (oof);
+    \draw[arrow] (target) -- (oof);
+    \draw[arrow] (genre) -- (oof);
+
+    % ラベル
+    \node[left=0.2cm of xgb, font=\small] {学習と推論};
+    \node[right=0.2cm of oof, font=\small, text width=3cm] {統合距離計算の\\判断根拠として利用};
+
+    \end{tikzpicture}
+    \caption{XGBoost による属性予測と高次特徴空間への射影プロセス}
+    \label{fig:xgboost_architecture}
+\end{figure}
+
+第3章で抽出した感情アークおよび本章で導入した文書ベクトルを用い，各属性条件に最適化された特徴抽出を行う．
+図\ref{fig:xgboost_architecture}にプロセスの全体像を示す．
+感情アークの各種統計量およびセリフの文書ベクトルをそれぞれ入力とし，Age・Target・Genre の各属性を正解ラベルとした XGBoost 分類器 \cite{chen2016xgboost} を学習する．
+本手法の目的は，第2章の視覚情報が Age・Target・Genre の3条件に基づいた類似度を定義していたのと同様に，感情および言語情報においても各条件を反映した特徴量へ変換し公平な統合を実現することにある．
+
+XGBoost は勾配ブースティング決定木の一種であり，複数の決定木を逐次的に構築して前段階の学習誤差を補正するアンサンブル学習手法である．
+決定木構造により特徴量間の非線形な相互作用を捕捉できる点に加え，正則化項の導入によって本研究のような標本数が限定的な状況下でも高い汎化性能を発揮する．
+また，各特徴量の識別への寄与度を算出できるため，物語の起伏である感情アーク指標と語彙情報である文書ベクトルがそれぞれどの属性の特定に寄与するかという相補的な特性を定量的に解析可能となる．
+
+図\ref{fig:xgboost_architecture}の下部に示す通り，学習済みのモデルを用いて Out-of-Fold (OOF) 予測確率ベクトルを算出することで各属性の軸に沿った空間へと射影し，作品ベクトルを生成する．
+本プロセスを経て得られた確率ベクトルは，最終的な統合距離計算において各モダリティの判断根拠として利用される．
+
+\subsection{マルチモーダル作品類似度}
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figure/chapter_4/Distance.eps}
+    \caption{属性条件別の２作品$(i, j)$作品に対するマルチモーダル類似度算出}
+    \label{fig:multimodal_fusion_overview}
+\end{figure}
+第2章の視覚情報および第3章の感情アーク指標に言語情報を統合し，多角的な類似度ネットワークによる推薦性能を検証する．
+属性条件 $c \in \{\text{Age, Target, Genre}\}$ における作品 $i, j$ 間の統合距離 $D_{\text{total}}^{(c)}(i, j)$ を，次式\ref{eq:multimodal_distance}で定義する．
+\begin{equation}
+    D_{\text{total}}^{(c)}(i, j) = \sum_{m \in \{v, e, t\}} w_{m}^{(c)} \cdot D_{m}^{(c)}(i, j)
+    \label{eq:multimodal_distance}
+\end{equation}
+各条件$c$における統合距離算出の概念図を図\ref{fig:multimodal_fusion_overview}に示す．
+重み係数 $w_{m}^{(c)}$ は $\sum_{m} w_{m}^{(c)} = 1$ を満たし，各モダリティ $m$（$v$:視覚，$e$:感情アーク，$t$:言語）の重要度を制御する．
+各距離 $D_m$ は，$D_v$ に CLIP 特徴量を，$D_e$ に感情アーク（Raw/Classifier）を，$D_t$ にセリフベクトル（Raw/Classifier）をそれぞれ適用する．
+各距離行列は融合前に $min$-$max$ 正規化を施し，スケール差に起因する重み付けの歪みを抑制する．
+
+\section{実験条件}
+
+\section{セリフに基づく文書ベクトルの設計}
+Manga109のXMLアノテーションから作品内のセリフおよびモノローグを抽出し，Sudachiを用いた形態素解析を行う．
+長文テキストは1.2万文字単位のような適切な長さに分割し，品詞フィルタリングによって名詞を抽出することで，世界観や設定に関する語彙へ情報を集中させる．
+また，Unicode正規化を施すことで表記揺れを抑制する．
+次に，これらの単語群を数理的に扱うため，単語の出現頻度に基づいた表現手法である Bag-of-Words (BoW) を適用する．
+その際，単語の重要度を考慮した TF-IDF 重み付けを行い，さらに潜在意味解析 (LSA) を用いて100次元のような低次元空間へ圧縮することで，単語間の意味的な関連性を反映した文書ベクトルを得る．
+この文書ベクトルを特徴量として Age・Target・Genre の各属性分類器を個別に学習し，交差検証による Out-of-Fold (OOF) 予測確率ベクトルを作品表現として取得する．
+
+\subsection{属性別特徴表現の構築と検索評価}
+
+\subsubsection{感情アークの特徴量設計}
+入力は正規化したValenceとArousalの時系列で長さは200である．
+サンプル数に対して元次元が大きいため，形状と変化を要約する特徴へ写像する．
+基本統計は平均や標準偏差や最大最小，構造は導入と結末の区間平均と全体の傾き，相関はValenceとArousalの係数，動きの指標は一次差分の平均と分散と極値と符号反転回数，ピークと谷の数，スペクトルは平均中心化した重心と高周比を用いる．
+これらを決めた順で連結し作品の特徴として扱う．
+
+
+\subsubsection{属性予測モデルの構築と実装詳細}
+属性予測のアルゴリズムには，勾配ブースティング決定木の一種である XGBoost \cite{chen2016xgboost} を採用する．
+決定木アンサンブルによる非線形な関係の捕捉能力に加え，標本数が少ない条件下でも過学習を抑制しつつ高い汎化性能を発揮することを重視した．
+また Gain などの指標から特徴量の重要度を算出でき，識別における各指標の寄与を定量的に評価できる利点を有する．
+
+実装では \texttt{multi:softprob} を目的関数に設定し，各属性ラベルに対する所属確率を出力する．
+学習時は，クラス不均衡の影響を緩和するため，各カテゴリの出現頻度の逆数に基づくサンプル重みを付与する．
+主要なハイパーパラメータは，決定木の本数を 100，木の最大深さを 4，学習率を 0.1 とし，各決定木の構築に使用するサンプルおよび特徴量の割合は 0.8 のような設定とした．
+層化交差検証による OOF 予測確率ベクトルを算出することで，評価データへの情報リークを厳密に回避した属性表現を獲得する．
+第2章の視覚情報が属性条件付きの類似度計算を行うと同様に，感情アークおよび言語情報においても属性別の予測モデルを介在させることで，全モダリティにおいて属性の視点を反映した公平な比較を実現している．
+
+\subsection{評価指標}
+\subsubsection{属性別特徴表現の構築の評価}
+属性予測モデルの妥当性を検証するため，Stratified 5-fold 交差検証 (層化5分割交差検証) を用いる．
+各分割において各カテゴリの出現比率を全体と一致させることで，クラス不均衡による評価の歪みを抑制する．
+4個のサブセットで学習し残る1個を検証に用いる試行を5回繰り返し，全試行の統合結果から混同行列を作成し，Accuracy，Macro $F_1$，Weighted $F_1$ を算出して評価を行う．
+本評価を通じて，感情アークおよび言語情報の各指標が，どの属性ラベルやジャンル特性をより強く反映しているかを定量的に検討する．
+
+\subsubsection{統合距離に基づく検索評価}
+章間での評価の継続性と整合性を確保するため，第2章において評価対象としたテスト用の24作品を本章でも同様に用いる．
+検索評価の正解ラベルには Age・Target・Genre のメタデータを使用し，モダリティ間で作品集合が異なる場合には共通集合のみを抽出することで評価の公平性を確保する．
+評価指標には平均適合率 (mAP) を採用する．
+評価手順として，画像のみ (Vision) の結果をベースラインとし，感情アークを加えた二者統合 (Vision+Emotion)，さらに言語情報を加えた三者統合 (Vision+Emotion+Text) へと段階的な精度比較を行う．
+
+統合距離の重み係数 $w_{m}^{(c)}$ は，各重みの総和が 1 となる制約条件下において，0.1 刻みの格子点を掃引するグリッド探索により最適化を行う．
+可視化の際は，画像と感情アークの比率が検索精度に与える影響を把握するため，三角形ピボットによるヒートマップを作成する．
+描画における色域の決定には分布の百分位を用いることで外れ値の影響を排除し，視認性を維持した適切なサイズで各格子点の数値を注釈する．
+\section{結果}
+
+\subsection{属性別特徴表現の構築の評価}
+
+\begin{table}[htbp]
+    \centering
+    \caption{属性予測モデルの分類精度評価結果 (Modality vs Target)}
+    \label{tab:overall_results}
+    \begin{tabular}{llccc}
+    \hline
+    Modality & Metric & Age & Target & Genre \\ \hline
+    \textbf{Emo} & Accuracy & \textbf{0.37} & \textbf{0.43} & 0.25 \\
+     & Macro $F_1$ & \textbf{0.30} & \textbf{0.39} & \textbf{0.24} \\
+     & Weighted $F_1$ & \textbf{0.36} & \textbf{0.44} & \textbf{0.25} \\ \hline
+    \textbf{Doc} & Accuracy & 0.32 & 0.33 & \textbf{0.27} \\
+     & Macro $F_1$ & 0.23 & 0.28 & 0.20 \\
+     & Weighted $F_1$ & 0.31 & 0.33 & 0.24 \\ \hline
+    \end{tabular}
+\end{table}
+
+\begin{table}[t]
+    \centering
+    \caption{ジャンル別 $F_1$-$score$ のモダリティ間比較}
+    \label{tab:genre_f1_comparison}
+    \begin{tabular}{lcc}
+    \hline
+    ジャンル & $Emo$ ($F_1$) & $Doc$ ($F_1$) \\ \hline
+    Battle & \textbf{0.45} & 0.13 \\
+    Four-frame cartoons & \textbf{0.73} & 0.31 \\
+    Sports & 0.20 & \textbf{0.67} \\
+    Science fiction & 0.14 & \textbf{0.46} \\
+    Love romance & 0.32 & \textbf{0.36} \\
+    Romantic comedy & 0.30 & \textbf{0.39} \\ \hline
+    \end{tabular}
+\end{table}
+$XGBoost$ を用いた各属性の分類結果について述べる．
+表\ref{tab:overall_results}は，全属性における感情アーク指標（$Emo$）と文書ベクトル指標（$Doc$）の総合的な識別精度を要約したものである．
+表に示す通り，年代（Age）およびターゲット層（Target）の識別においては感情アーク指標が優位なスコアを示している．
+これは，特定の語彙に依存するよりも，作品が持つ物語の起伏や展開のリズムといった特徴が，読者対象や時代性をより広範に捉えていることを示唆している．
+一方で，ジャンル（Genre）の識別に関しては，$Accuracy$ では文書ベクトル指標が勝るものの，$Macro$ $F_1$ では感情アーク指標が高い値を示している．
+この背景には，ジャンルごとに識別しやすいモダリティが明確に分かれているという特性がある．
+
+表\ref{tab:genre_f1_comparison}に，主要なジャンルにおける $F_1$-$score$ の比較を示す．
+バトル（Battle）や 4コマ（Four-frame cartoons）といった物語構造や演出のリズムが特徴的なジャンルにおいては，感情アーク指標の識別性能が高い．
+対照的にスポーツ（Sports）や $SF$（Science fiction）といった専門的な語彙や固有の世界観設定を有するジャンルにおいては，文書ベクトル指標が大きな貢献を示している．
+このように各モダリティが捉える作品特徴は互いに相補的な関係にあり，これらを統合することでより高度な作品属性の特定が可能になると考えられる．
+
+
+\subsection{統合距離に基づく検索評価}
+
+\subsubsection{数値結果}
+\begin{table}[htbp]
+    \centering
+    \caption{手法および統合段階ごとの検索精度 (mAP) 比較 ($N=109$)}
+    \label{tab:map_results}
+    \begin{tabular}{llccc}
+    \hline
+    Method & Stage & Genre & Target & Age \\ \hline
+    \textbf{Classifier} & Vision & 0.184 & \textbf{0.444} & 0.387 \\
+     & Vision + Emo & 0.254 & \textbf{0.444} & 0.387 \\
+     & Vision + Emo + Text & \textbf{0.297} & \textbf{0.444} & 0.387 \\ \hline
+    \textbf{Raw} & Vision & 0.206 & 0.428 & 0.388 \\
+     & Vision + Emo & 0.231 & 0.428 & 0.389 \\
+     & Vision + Emo + Text & 0.269 & 0.428 & \textbf{0.396} \\ \hline
+    \end{tabular}
+\end{table}
+表\ref{tab:map_results}に，視覚情報 (Vision)，感情アーク指標 (Emo)，言語指標 (Text) を段階的に統合した際の平均適合率 (mAP) の推移を示す．
+モダリティの統合が進むにつれて，特にジャンル (Genre) において精度の向上が確認された．
+視覚情報に対し感情アーク指標および言語指標を順次付与することで，作品の多角的な特徴が検索結果に反映され，mAP が向上する傾向が見られた．
+また，抽出した各指標をそのまま距離計算に用いる Raw 設定と比較して，属性予測モデルを介在させた Classifier 設定の方が高い検索性能を示した．
+これは，生のデータ表現よりも，各属性の専門空間へと射影された予測確率ベクトルの方が，作品間の意味的な類似性をより的確に捉えていることを示唆している．
+
+
+\subsubsection{ヒートマップによる可視化}
+
+\begin{figure*}[t]
+    \centering
+    % --- 上段: Raw ---
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_raw_age_vet.eps}
+        \caption{Raw: Age}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_raw_target_vet.eps}
+        \caption{Raw: Target}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_raw_genre_vet.eps}
+        \caption{Raw: Genre}
+    \end{subfigure}
+
+    \vspace{1em} % 上下段の間の隙間
+
+    % --- 下段: Classifier ---
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_classifier_age_vet.eps}
+        \caption{Classifier: Age}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_classifier_target_vet.eps}
+        \caption{Classifier: Target}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.32\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{figure/chapter_4/heatmap/4_heatmap_classifier_genre_vet.eps}
+        \caption{Classifier: Genre}
+    \end{subfigure}
+
+    \caption{手法および属性条件ごとの統合類似度におけるmAPヒートマップの比較（Vision--Emo--Text）．上段はRaw特徴量，下段はClassifier（提案手法）による確率ベクトルを用いた結果を示す．}
+    \label{fig:heatmap_comparison_all}
+\end{figure*}
 
 % ----------------------------------------------------------------------
-\section{セリフ情報に基づく世界観特徴の抽出}
-
-\subsection{テキスト解析パイプラインの構築}
-Manga109 の XML アノテーションより、各作品のセリフおよびモノローグを抽出した．
-形態素解析エンジン Sudachi を用い、世界観を規定する主要な情報源となる一般名詞および固有名詞を抽出対象とした．
-さらに、マンガ表現に特有の表記揺れを抑制し、語彙の正規化を図るため Unicode 正規化を適用した．
-
-\subsection{TF-IDF および潜在意味解析による作品ベクトルの生成}
-抽出された語彙群に対し TF-IDF を適用し、作品固有のキーワードの重み付けを行った．
-本研究では全 109 作品という限定的なサンプルサイズに対する特徴量空間の肥大化を防ぐため、潜在意味解析すなわち LSA を導入し、100 次元の潜在ベクトルへと次元圧縮を行った．
-これにより、感情アークという時系列的な動的特徴では捉えきれなかった、物語の設定や舞台背景を表現する低次元の静的特徴量を得た．
-
-\subsection{物語構造と世界観情報の相補性に関する考察}
-感情アークが識別を得意とする展開のテンポ感すなわち読み味と、語彙ベクトルが識別を得意とする設定すなわち世界観の相補性を検討する．
-特に第3章で識別が困難であったジャンル群において、特定の語彙に基づく言語情報がどの程度の補完能力を有するかを定性的に論じる．
-
-% ----------------------------------------------------------------------
-\section{マルチモーダル特徴量融合}
-
-\subsection{特徴ベクトルの正規化と統合}
-画像（CLIP）、物語（感情アーク統計量）、言語（BoW）の各特徴量は次元数および尺度が異なる．
-これらを $L_2$ 正規化した上で線形結合し、単一のマルチモーダル埋め込みベクトルを生成する手法を述べる．
-
-\subsection{多角的分析に向けた重み係数の設計}
-ユーザの検索意図やコンテンツ特性に応じ、視覚、物語、言語の各寄与率を調整するための重み係数 $w$ の設計思想について定義する．
-
-% ----------------------------------------------------------------------
-\section{勾配ブースティング木を用いた識別能力の評価}
-
-\subsection{実験条件}
-感情アークおよび統合された特徴量がジャンルを識別する指標としてどの程度の情報量を有しているかを確認するため、教師あり学習を用いた分類モデルの構築と評価を行う．
-分類アルゴリズムには、非線形な関係の学習に優れ、かつ過学習を抑制しつつ高い識別性能を発揮する Extreme Gradient Boosting すなわち XGBoost を採用する．
-入力データとして、固定長にサンプリングされた Valence および Arousal の二次元時系列データに加え、一次差分やスペクトル重心といった統計量を含む特徴量拡張版すなわち fx 版を多次元特徴ベクトルとして展開し、モデルの学習を行う．
-本研究では全 109 作品という限定的なサンプルサイズを考慮し、すなわち $k$-分割交差検証を導入することで、特定のデータ分割に依存しない汎化性能を評価する．
-
-\subsection{単一モダリティと統合特徴量による識別精度の比較}
-感情アーク単体、言語情報単体、およびこれらを統合した場合の識別精度を比較し、モダリティの統合が F1-score の向上に寄与することを定量的に示す．
-
-\subsection{特徴量重要度の分析とジャンル特性の解釈}
-Gain に基づく特徴量重要度を算出し、どの特徴が特定のジャンル判別に寄与したかを分析する．
-これにより、漫画のジャンルを決定づける要因が感情の変化周期なのか、あるいは特定の語彙なのかを明らかにする．
-
-% ----------------------------------------------------------------------
-\section{検索精度 mAP による解析基盤の有用性検証}
-
-\subsection{類似作品検索実験の設計}
-構築したマルチモーダル埋め込みを用い、作品間類似度に基づくランキング生成による検索実験を行う．
-
-\subsection{先行研究およびベースラインとの精度比較}
-第2章の画像検索結果である Mean Average Precision すなわち mAP 0.1652 や、第3章の検索精度 0.3788 をベースラインとする．
-これらに対し言語情報を加味した統合モデルが検索の適合性をいかに向上させたかを論じ、物語構造と世界観を双方考慮する本手法の優位性を明らかにする．
-
-% ----------------------------------------------------------------------
-\section{本章のまとめ}
-視覚、物語、言語の三要素を統合することで、単一のモダリティでは捉えきれなかった漫画コンテンツの多角的な記述が可能になったことを総括する．
+\section{まとめ}
+第3章で明らかになった限界（設定依存ジャンルの識別困難）に対して，セリフに基づく言語ベクトルと属性別分類器を導入し，OOF確率ベクトルを介して意味空間へ射影することで公平な統合評価を実現した．Raw特徴とClassifier特徴を重み付きで融合し，mAPの向上と情報の相補性を定量的に示した点に本章の貢献がある．特徴量重要度からは，平均値のような静的統計よりも符号反転回数やスペクトル重心などの\textbf{動的特徴}が識別に強く寄与することが確認された．今後はEmotion/Text側のAge・Target分類器の拡充と類似度スケーリングの整合化により，統合重みの頑健性と推薦品質のさらなる改善を図る．

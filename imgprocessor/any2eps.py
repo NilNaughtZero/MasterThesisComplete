@@ -111,14 +111,29 @@ def convert_raster_to_eps(image_path: Path, eps_path: Path) -> None:
         im2.save(eps_path, format="EPS")
 
 
-def convert_one(src: Path, dst_dir: Path, first_page: int, last_page: int | None, overwrite: bool) -> Path | None:
-    out_path = dst_dir / (src.stem + ".eps")
+def convert_one(src: Path, dst_dir: Path, in_root: Path, first_page: int, last_page: int | None, overwrite: bool) -> Path | None:
+    """
+    入力ファイル `src` の in_root からの相対パスを保持して、出力先に同階層で `.eps` を生成する。
+
+    例:
+      in_root = /.../imgprocessor/in
+      src = /.../imgprocessor/in/plots/x.png
+      out = /.../imgprocessor/out/plots/x.eps
+    """
+    try:
+        rel = src.relative_to(in_root)
+    except ValueError:
+        # 念のため in_root 外のファイルが来た場合はフラットに出力
+        rel = Path(src.name)
+    out_path = dst_dir / rel.with_suffix(".eps")
     if out_path.exists() and not overwrite:
         return None
 
     if src.suffix.lower() == ".pdf":
+        ensure_outdir(out_path.parent)
         convert_pdf_to_eps(src, out_path, first_page=first_page, last_page=last_page)
     elif src.suffix.lower() in SUPPORTED_RASTER_EXTS:
+        ensure_outdir(out_path.parent)
         convert_raster_to_eps(src, out_path)
     else:
         # Unsupported (should not reach due to filter)
@@ -165,12 +180,17 @@ def main(argv: list[str] | None = None) -> int:
 
     for src in targets:
         try:
-            outp = convert_one(src, out_dir, first_page=first_page, last_page=last_page, overwrite=overwrite)
+            outp = convert_one(src, out_dir, in_root=in_dir, first_page=first_page, last_page=last_page, overwrite=overwrite)
             if outp is None:
                 print(f"[SKIP] 既存のためスキップ: {src.name}")
                 skipped += 1
             else:
-                print(f"[OK] {src.name} -> {outp.relative_to(out_dir.parent) if out_dir.parent in outp.parents else outp}")
+                # 出力は out_dir からの相対パスで表示
+                try:
+                    shown = outp.relative_to(out_dir)
+                except ValueError:
+                    shown = outp
+                print(f"[OK] {src} -> {shown}")
                 success += 1
         except subprocess.CalledProcessError as e:
             print(f"[ERR] Ghostscript 変換失敗: {src} ({e})", file=sys.stderr)
